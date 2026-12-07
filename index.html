@@ -424,7 +424,7 @@ function kindRow(k){for(var i=0;i<DEVICE_KINDS.length;i++)if(DEVICE_KINDS[i][0]=
 function kindOpts(){return DEVICE_KINDS.map(function(k){return [k[0],k[1]]})}
 function portsTxt(d){return (d.portCount?d.portCount+(d.kind==='pdu'||d.kind==='ups'?' outlets':sfpMain(d)?' SFP+ ports':' ports'):(d.kind==='pdu'||d.kind==='ups'?'no outlets':'no ports'))+(d.sfp?' + '+d.sfp+' SFP+':'')}
 function deviceColor(d){return d.color||DEV_FALLBACK[d.kind]||'#2563eb'}
-var APP_VERSION='4.3.1'; // bump on every revision; the delivered file is named closet-mapper-v<version>.html
+var APP_VERSION='4.3.2'; // bump on every revision; the delivered file is named closet-mapper-v<version>.html
 
 var Q='"'; // double-quote char used when building the cable rows on the Labels tab
 function siteFold(){var c={};(S.sites||[]).forEach(function(st,i){if(i>0)c[st.id]=true});return c}
@@ -2969,7 +2969,8 @@ function cloudBoot(){
     if(ev==='PASSWORD_RECOVERY')newPasswordBox();
     else if(ev==='SIGNED_IN'&&sess&&!CS.user)afterLogin(sess.user);
     else if(ev==='SIGNED_OUT'){CS.user=null;authBox()}});
-  SB.auth.getSession().then(function(r){var s=r.data&&r.data.session;if(s)afterLogin(s.user);else if(navigator.onLine===false&&offlineBoot()){}else authBox()}).catch(function(){if(!offlineBoot())authBox()});
+  var bootT=setTimeout(function(){if(!CS.user&&!el('authov')){authBox('in',DOWN_MSG.replace('Can’t reach','Still waiting for'))}},9000);
+  SB.auth.getSession().then(function(r){clearTimeout(bootT);var s=r.data&&r.data.session;if(s)afterLogin(s.user);else if(navigator.onLine===false&&offlineBoot()){}else authBox('in',r.error&&authDown(r.error)?DOWN_MSG:undefined)}).catch(function(e){clearTimeout(bootT);if(!offlineBoot())authBox('in',authDown(e)?DOWN_MSG:undefined)});
   window.addEventListener('online',function(){if(CS.offlineBoot)return reconnect();if(CS.team&&CS.loaded){prStart(CS.team.id);if(CS.gen!==CS.pushedGen)cloudPush();else cloudStatus('saved')}else if(CS.team)openTeam(CS.team)});
   window.addEventListener('offline',function(){if(CS.team){cloudStatus('offline');PR.on=false;drawLockBanner();renderSide()}});
   drawBackup()}
@@ -3002,11 +3003,14 @@ function authBox(mode,msg){mode=mode||ui.authMode||'in';ui.authMode=mode;closeOv
     SB.auth.resetPasswordForEmail(em,{redirectTo:location.origin+location.pathname}).then(function(r){if(r.error)el('aErr').textContent=r.error.message;else authBox('in','We emailed a link to reset your password. Open it on this device.')})};
   el('authF').onsubmit=function(e){e.preventDefault();var em=el('aE').value.trim(),pw=el('aP')?el('aP').value:'',btn=e.target.querySelector('button[type=submit]');btn.disabled=true;el('aErr').textContent='';
     var p=mode==='up'?SB.auth.signUp({email:em,password:pw,options:{emailRedirectTo:location.origin+location.pathname,data:{name:(el('aN')?el('aN').value.trim():'')}}}):mode==='link'?SB.auth.signInWithOtp({email:em,options:{emailRedirectTo:location.origin+location.pathname}}):SB.auth.signInWithPassword({email:em,password:pw});
-    p.then(function(r){btn.disabled=false;if(r.error){el('aErr').textContent=r.error.message;return}
+    p.then(function(r){btn.disabled=false;if(r.error){if(authDown(r.error))el('aErr').innerHTML=DOWN_MSG;else el('aErr').textContent=r.error.message;return}
       if(mode==='link')authBox('link','Check your email for the sign-in link. You can close this tab after clicking it.');
       else if(mode==='up'&&!r.data.session)authBox('in','Account created. Check your email and click the link to confirm it, then sign in.');
-      else if(r.data.session)afterLogin(r.data.session.user)}).catch(function(err){btn.disabled=false;el('aErr').textContent=String(err.message||err)})};
+      else if(r.data.session)afterLogin(r.data.session.user)}).catch(function(err){btn.disabled=false;if(authDown(err))el('aErr').innerHTML=DOWN_MSG;else el('aErr').textContent=String(err.message||err)})};
   setTimeout(function(){var f=el('aN')||el('aE');if(f)f.focus()},0)}
+// the account service didn't answer: most often the free Supabase project has paused after a week without use
+var DOWN_MSG='<b>Can’t reach the Closet Mapper account service.</b> Your map on this device is safe. If this keeps happening, the Supabase project may be <b>paused</b> — free projects pause after a week without use. The project owner can open <a href="https://supabase.com/dashboard/project/'+(CLOUD.url.match(/\/\/([a-z0-9]+)\./)||[,''])[1]+'" target="_blank" rel="noopener">the Supabase dashboard</a> and click <b>Restore project</b>, wait a couple of minutes, then reload this page.';
+function authDown(e){var m=String(e&&(e.message||e.msg||e.error_description||e.name)||e||''),st=e&&e.status;return /fetch|network|load failed|timed? ?out|paused|unavailable|AuthRetryableFetchError/i.test(m)||st>=500||st===0}
 var msOn=null;
 // sign-in settings from Supabase: is Microsoft on, and are new accounts confirmed without an email?
 var authCfg=null;
@@ -3116,7 +3120,7 @@ function cloudErr(e){if(netDown(e)){cloudStatus('offline');return}cloudStatus('e
 function cloudStatus(s,detail){CS.status=s;CS.detail=detail||'';drawBackup()}
 function drawCloud(b){var st=CS.status,t=CS.team,led={saved:'on',pending:'warn',saving:'warn',loading:'warn',behind:'warn',offline:'bad',error:'bad',conflict:'bad'}[st]||'',
     txt={saved:'Saved',pending:'Unsaved changes…',saving:'Saving…',loading:'Loading…',behind:'A teammate saved — yours saves next',offline:'Offline — changes are kept on this device and sync when you are back',error:'Not saved — retrying',conflict:'Needs your choice',off:''}[st]||'';
-  if(!CS.user){b.innerHTML='<div><span class="led warn"></span>Not signed in</div>';return}
+  if(!CS.user){b.innerHTML='<div><span class="led warn"></span>Not signed in</div><button class="pri" id="cSignIn" style="width:100%;margin-top:6px">Sign in</button>';el('cSignIn').onclick=function(){authBox('in')};return}
   b.innerHTML=(t?'<div class="acct"><button class="ib" id="cTeam" title="Team, members and invites"><b>'+esc(t.name)+'</b> ▾</button>'+(CS.role==='viewer'?'<span class="chip0">view only</span>':'')+'</div>':'')+
     '<div style="margin-top:4px" title="'+esc(CS.detail||'')+'"><span class="led '+led+'"></span>'+txt+'</div>'+
     '<div class="muted" style="font-size:12px;margin-top:4px;display:flex;gap:6px;align-items:center"><a href="#" id="cMe" title="'+esc(CS.user.email||'')+' — change your name" style="color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(meLabel())+'</a><a href="#" id="cOut" style="color:var(--muted);margin-left:auto">Sign out</a></div>';
