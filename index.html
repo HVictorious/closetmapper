@@ -424,7 +424,7 @@ function kindRow(k){for(var i=0;i<DEVICE_KINDS.length;i++)if(DEVICE_KINDS[i][0]=
 function kindOpts(){return DEVICE_KINDS.map(function(k){return [k[0],k[1]]})}
 function portsTxt(d){return (d.portCount?d.portCount+(d.kind==='pdu'||d.kind==='ups'?' outlets':sfpMain(d)?' SFP+ ports':' ports'):(d.kind==='pdu'||d.kind==='ups'?'no outlets':'no ports'))+(d.sfp?' + '+d.sfp+' SFP+':'')}
 function deviceColor(d){return d.color||DEV_FALLBACK[d.kind]||'#2563eb'}
-var APP_VERSION='4.3.2'; // bump on every revision; the delivered file is named closet-mapper-v<version>.html
+var APP_VERSION='4.3.3'; // bump on every revision; the delivered file is named closet-mapper-v<version>.html
 
 var Q='"'; // double-quote char used when building the cable rows on the Labels tab
 function siteFold(){var c={};(S.sites||[]).forEach(function(st,i){if(i>0)c[st.id]=true});return c}
@@ -3962,15 +3962,16 @@ function renderFloor(){var m=el('main');if(!Array.isArray(S.floorplans))S.floorp
     pe.onpointerdown=function(ev){ev.stopPropagation();drag={x:ev.clientX,y:ev.clientY,moved:false};pe.setPointerCapture(ev.pointerId)};
     pe.onpointermove=function(ev){if(!drag)return;if(Math.abs(ev.clientX-drag.x)+Math.abs(ev.clientY-drag.y)>4)drag.moved=true;if(!drag.moved)return;var q=rel(ev);pe.style.left=q.x*100+'%';pe.style.top=q.y*100+'%'};
     pe.onpointerup=function(ev){if(!drag)return;var d=drag;drag=null;var p=fp.pins.filter(function(x){return x.key===k})[0];
-      if(d.moved){var q=rel(ev);p.x=q.x;p.y=q.y;save()}else{ui.fpSel=ui.fpSel===k?null:k;renderFloor();if(ui.fpSel)pinPop(fp,p,groups)}}});
+      if(d.moved){var q=rel(ev);p.x=q.x;p.y=q.y;save()}else{ui.fpSel=ui.fpSel===k?null:k;renderFloor()}}});
   if(ui.fpSel){var p=fp.pins.filter(function(x){return x.key===ui.fpSel})[0];if(p)pinPop(fp,p,groups)}}
-function pinPop(fp,p,groups){var C=el('fpC'),g=groups.filter(function(x){return roomNorm(x.room)===p.key})[0],pop=document.createElement('div');pop.className='pinpop';
+function pinPop(fp,p,groups){var C=el('fpC'),g=groups.filter(function(x){return roomNorm(x.room)===p.key})[0],pop=document.createElement('div');pop.className='pinpop';C.querySelectorAll('.pinpop').forEach(function(x){x.remove()});
   pop.style.left=(p.x*100)+'%';pop.style.top=(p.y*100)+'%';if(p.x<0.25)pop.style.transform='translate(-12px,10px)';else if(p.x>0.75)pop.style.transform='translate(calc(-100% + 12px),10px)';
   pop.innerHTML='<b>'+esc(g?g.room:p.room)+'</b>'+(g?'<ul>'+g.drops.map(function(e){return '<li><span class="mono">'+esc(dropName(e.label,g.room)||'—')+'</span> <span class="muted mono">'+esc(endOf(e))+'</span></li>'}).join('')+g.things.map(function(e){return '<li>'+esc(e.label)+' <span class="muted">'+esc(thingName(e.color))+'</span></li>'}).join('')+'</ul>':'<p class="muted">This room no longer has any ports.</p>')+
     '<div class="row">'+(g?'<button class="pri" id="ppOpen">Open room</button>':'')+'<button id="ppDel">Remove pin</button></div>';
   pop.onclick=function(e){e.stopPropagation()};C.appendChild(pop);
-  if(el('ppOpen'))el('ppOpen').onclick=function(){ui.view='rooms';ui.room=g.key;ui.fpSel=null;render()};
-  el('ppDel').onclick=function(){fp.pins=fp.pins.filter(function(x){return x.key!==p.key});ui.fpSel=null;save();renderFloor()}}
+  var bo=pop.querySelector('#ppOpen'),bd=pop.querySelector('#ppDel');
+  if(bo)bo.onclick=function(){ui.view='rooms';ui.rmode='cards';ui.room=g.key;ui.roomBack=null;ui.fpSel=null;render();window.scrollTo(0,0)};
+  bd.onclick=function(){fp.pins=fp.pins.filter(function(x){return x.key!==p.key});ui.fpSel=null;commit();toast('Pin removed.')}}
 function bindFp(){
   if(el('fpB'))el('fpB').onchange=function(){ui.fpB=el('fpB').value;ui.fp=null;ui.fpPlace=null;ui.fpSel=null;renderFloor()};
   document.querySelectorAll('[data-fp]').forEach(function(b){b.onclick=function(){ui.fp=b.getAttribute('data-fp');ui.fpPlace=null;ui.fpSel=null;renderFloor()}});
