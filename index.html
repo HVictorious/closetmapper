@@ -375,6 +375,15 @@ table.rpt .n{text-align:right;font-family:var(--mono)}table.rpt tr.tot td{font-w
 .cpin span{display:block;font:700 12px var(--sans);padding:4px 8px;border-radius:4px;border:2px solid #fff;box-shadow:0 3px 10px rgba(0,0,0,.5);white-space:nowrap}
 .fprow .sw{display:inline-block;width:12px;height:12px;border-radius:3px;flex:none}.fprow .sw.round{border-radius:50%}.fprow.dim{opacity:.4}
 .fprow.foc{background:var(--raise);outline:1px solid var(--line2)}.fpcl .ib{margin-left:4px;padding:0 6px;min-height:0;line-height:20px;font-size:12px}
+.fplines .hall{fill:none;stroke:#64748b;stroke-opacity:.22;stroke-width:14px;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.fplines .hall.hi{stroke:var(--accent);stroke-opacity:.55}
+.fpcanvas.drawing .hall,.fpcanvas.hedit .hall{stroke-opacity:.45}
+.fplines .hcur{fill:none;stroke:var(--accent);stroke-width:4px;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.fplines .hprev{fill:none;stroke:var(--accent);stroke-width:2px;stroke-dasharray:6 4;vector-effect:non-scaling-stroke}
+.fpcanvas.drawing{cursor:crosshair;outline:2px dashed var(--accent);outline-offset:2px}
+.fpcanvas.drawing .pin,.fpcanvas.drawing .cpin,.fpcanvas.hedit .pin,.fpcanvas.hedit .cpin{pointer-events:none;opacity:.55}
+.hv{position:absolute;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:var(--accent);border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.5);cursor:move;touch-action:none;z-index:3}
+.fphall .ib{margin-left:4px;padding:0 6px;min-height:0;line-height:20px;font-size:12px}
 </style></head><body>
 <div id="shell">
 <aside id="side" aria-label="Sites, closets and racks"></aside>
@@ -432,7 +441,7 @@ function kindRow(k){for(var i=0;i<DEVICE_KINDS.length;i++)if(DEVICE_KINDS[i][0]=
 function kindOpts(){return DEVICE_KINDS.map(function(k){return [k[0],k[1]]})}
 function portsTxt(d){return (d.portCount?d.portCount+(d.kind==='pdu'||d.kind==='ups'?' outlets':sfpMain(d)?' SFP+ ports':' ports'):(d.kind==='pdu'||d.kind==='ups'?'no outlets':'no ports'))+(d.sfp?' + '+d.sfp+' SFP+':'')}
 function deviceColor(d){return d.color||DEV_FALLBACK[d.kind]||'#2563eb'}
-var APP_VERSION='4.4.0'; // bump on every revision; the delivered file is named closet-mapper-v<version>.html
+var APP_VERSION='4.5.0'; // bump on every revision; the delivered file is named closet-mapper-v<version>.html
 
 var Q='"'; // double-quote char used when building the cable rows on the Labels tab
 function siteFold(){var c={};(S.sites||[]).forEach(function(st,i){if(i>0)c[st.id]=true});return c}
@@ -3947,6 +3956,64 @@ function servedBy(g){var c={};(g.drops.length?g.drops:g.things).forEach(function
   return Object.keys(c).map(function(id){return {id:id,n:c[id]}}).sort(function(a,b){return b.n-a.n})}
 function pinFill(sv,col){if(!sv.length)return '#9ca3af';if(sv.length===1)return col[sv[0].id]||'#9ca3af';
   var tot=sv.reduce(function(t,x){return t+x.n},0),a=0;return 'conic-gradient('+sv.map(function(x){var b=a+x.n/tot*360,r=(col[x.id]||'#9ca3af')+' '+a+'deg '+b+'deg';a=b;return r}).join(',')+')'}
+// ---- hallways: drawn on the floor plan; the lines from closets to rooms follow them
+// hallGraph turns the drawn hallways into a network (crossings and T-junctions join up)
+function hallGraph(fp,iw,ih,extra){var segs=[];(fp.halls||[]).forEach(function(h){for(var i=1;i<h.pts.length;i++)segs.push([h.pts[i-1].x*iw,h.pts[i-1].y*ih,h.pts[i].x*iw,h.pts[i].y*ih])});
+  var cuts=segs.map(function(){return [0,1]});
+  function near(s,x,y){var dx=s[2]-s[0],dy=s[3]-s[1],L=dx*dx+dy*dy;if(!L)return null;var t=((x-s[0])*dx+(y-s[1])*dy)/L;if(t<-0.001||t>1.001)return null;t=Math.max(0,Math.min(1,t));return Math.hypot(s[0]+t*dx-x,s[1]+t*dy-y)<=4?t:null}
+  for(var i=0;i<segs.length;i++)for(var j=i+1;j<segs.length;j++){var a=segs[i],b=segs[j],d=(a[2]-a[0])*(b[3]-b[1])-(a[3]-a[1])*(b[2]-b[0]);
+    if(Math.abs(d)>1e-9){var ta=((b[0]-a[0])*(b[3]-b[1])-(b[1]-a[1])*(b[2]-b[0]))/d,tb=((b[0]-a[0])*(a[3]-a[1])-(b[1]-a[1])*(a[2]-a[0]))/d;if(ta>=0&&ta<=1&&tb>=0&&tb<=1){cuts[i].push(ta);cuts[j].push(tb)}}
+    [[b[0],b[1]],[b[2],b[3]]].forEach(function(q){var t=near(a,q[0],q[1]);if(t!==null)cuts[i].push(t)});
+    [[a[0],a[1]],[a[2],a[3]]].forEach(function(q){var t=near(b,q[0],q[1]);if(t!==null)cuts[j].push(t)})}
+  (extra||[]).forEach(function(q){var bi=-1,bt=0,bd=Infinity;segs.forEach(function(s,i){var dx=s[2]-s[0],dy=s[3]-s[1],L=dx*dx+dy*dy,t=L?Math.max(0,Math.min(1,((q[0]-s[0])*dx+(q[1]-s[1])*dy)/L)):0,d=Math.hypot(s[0]+t*dx-q[0],s[1]+t*dy-q[1]);if(d<bd){bd=d;bi=i;bt=t}});if(bi>=0)cuts[bi].push(bt)});
+  var nodes=[],adj=[],edges=[];
+  function node(x,y){for(var k=0;k<nodes.length;k++)if(Math.abs(nodes[k].x-x)<=4&&Math.abs(nodes[k].y-y)<=4)return k;nodes.push({x:x,y:y});adj.push([]);return nodes.length-1}
+  segs.forEach(function(s,i){var prev=null;cuts[i].sort(function(p,q){return p-q}).forEach(function(t){var n=node(s[0]+(s[2]-s[0])*t,s[1]+(s[3]-s[1])*t);
+    if(prev!==null&&prev!==n){var w=Math.hypot(nodes[n].x-nodes[prev].x,nodes[n].y-nodes[prev].y);adj[prev].push({to:n,w:w});adj[n].push({to:prev,w:w});edges.push([prev,n])}prev=n})});
+  return {nodes:nodes,adj:adj,edges:edges}}
+// nearest point on the hallway network
+function hallSnap(G,x,y){var best=null;G.edges.forEach(function(e){var a=G.nodes[e[0]],b=G.nodes[e[1]],dx=b.x-a.x,dy=b.y-a.y,L=dx*dx+dy*dy,t=L?Math.max(0,Math.min(1,((x-a.x)*dx+(y-a.y)*dy)/L)):0,px=a.x+t*dx,py=a.y+t*dy,d=Math.hypot(px-x,py-y);if(!best||d<best.d)best={e:e,x:px,y:py,d:d}});return best}
+// shortest distances along hallways from a closet's spot on the network
+function hallFrom(G,s){var n=G.nodes.length,dist=[],prev=[],done=[];for(var i=0;i<n;i++){dist.push(Infinity);prev.push(-1);done.push(false)}
+  s.e.forEach(function(k){var d=Math.hypot(G.nodes[k].x-s.x,G.nodes[k].y-s.y);if(d<dist[k])dist[k]=d});
+  for(;;){var u=-1;for(i=0;i<n;i++)if(!done[i]&&dist[i]<Infinity&&(u<0||dist[i]<dist[u]))u=i;if(u<0)break;done[u]=true;
+    G.adj[u].forEach(function(a){if(dist[u]+a.w<dist[a.to]){dist[a.to]=dist[u]+a.w;prev[a.to]=u}})}
+  return {dist:dist,prev:prev}}
+function hallRoute(G,D,s,t){var best=Infinity,via=-1;if(s.e===t.e){best=Math.hypot(s.x-t.x,s.y-t.y);via=-2}
+  t.e.forEach(function(k){var d=D.dist[k]+Math.hypot(G.nodes[k].x-t.x,G.nodes[k].y-t.y);if(d<best){best=d;via=k}});
+  if(best===Infinity)return null;var pts=[[t.x,t.y]];for(var k=via;k>=0;k=D.prev[k])pts.push([G.nodes[k].x,G.nodes[k].y]);pts.push([s.x,s.y]);return pts.reverse()}
+// the closet→room lines as SVG. Shared stretches are drawn once per closet (thicker = more ports), side by side when closets share a hallway
+function fpLinesSvg(fp,gk,cpos,col,order,focus,iw,ih,k){var ex=fp.pins.map(function(p){return [p.x*iw,p.y*ih]}).concat(Object.keys(cpos).map(function(id){return [cpos[id].x*iw,cpos[id].y*ih]})),
+  G=(fp.halls||[]).length?hallGraph(fp,iw,ih,ex):null;if(G&&!G.edges.length)G=null;
+  var agg={},dash='',lost=0,Dc={};
+  function add(a,b,cid,n){if(Math.hypot(b[0]-a[0],b[1]-a[1])<0.5)return;var ka=Math.round(a[0])+','+Math.round(a[1]),kb=Math.round(b[0])+','+Math.round(b[1]);
+    if(kb<ka){var t=a;a=b;b=t;var tk=ka;ka=kb;kb=tk}var s=agg[ka+'|'+kb]||(agg[ka+'|'+kb]={a:a,b:b,by:{}});s.by[cid]=(s.by[cid]||0)+n}
+  fp.pins.forEach(function(p){var g=gk[p.key];if(!g)return;var R=[p.x*iw,p.y*ih];servedBy(g).forEach(function(sv){var c=cpos[sv.id];if(!c)return;var C=[c.x*iw,c.y*ih],pts=null;
+    if(G){var d=Dc[sv.id]||(Dc[sv.id]={s:hallSnap(G,C[0],C[1])});if(!d.D)d.D=hallFrom(G,d.s);var mid=hallRoute(G,d.D,d.s,hallSnap(G,R[0],R[1]));
+      if(mid)pts=[C].concat(mid,[R]);else{lost++;dash+='<line x1="'+C[0]+'" y1="'+C[1]+'" x2="'+R[0]+'" y2="'+R[1]+'" stroke="'+col[sv.id]+'" stroke-width="2" stroke-dasharray="6 5" stroke-opacity="'+(focus&&focus!==sv.id?0.08:0.8)+'" vector-effect="non-scaling-stroke"><title>'+esc(closetName(byId(S.locations,sv.id))+' → '+g.room+': no hallway joins these two')+'</title></line>'}}
+    else pts=[C,R];
+    if(pts)for(var i=1;i<pts.length;i++)add(pts[i-1],pts[i],sv.id,sv.n)})});
+  var out='',gap=7*k;
+  Object.keys(agg).forEach(function(key){var s=agg[key],ids=Object.keys(s.by).sort(function(x,y){return order[x]-order[y]}),dx=s.b[0]-s.a[0],dy=s.b[1]-s.a[1],L=Math.hypot(dx,dy),nx=-dy/L,ny=dx/L,
+    tip=esc(ids.map(function(id){return closetName(byId(S.locations,id))+': '+s.by[id]+' port'+(s.by[id]===1?'':'s')}).join('\n'));
+    ids.forEach(function(id,i){var o=(i-(ids.length-1)/2)*gap,n=s.by[id];
+      out+='<line x1="'+(s.a[0]+nx*o).toFixed(1)+'" y1="'+(s.a[1]+ny*o).toFixed(1)+'" x2="'+(s.b[0]+nx*o).toFixed(1)+'" y2="'+(s.b[1]+ny*o).toFixed(1)+'" stroke="'+col[id]+'" stroke-width="'+(2+Math.min(6,Math.sqrt(n)*0.9)).toFixed(1)+'" stroke-opacity="'+(focus&&focus!==id?0.08:0.85)+'" stroke-linecap="round" vector-effect="non-scaling-stroke"><title>'+tip+'</title></line>'})});
+  return {svg:out+dash,lost:lost}}
+// where a click lands while drawing a hallway: joins existing corners and hallways, and keeps lines straight unless Alt is held
+function hallPick(fp,q,last,free,iw,ih,thr,skip){var P={x:q.x*iw,y:q.y*ih},pts=[],segs=[];
+  (fp.halls||[]).forEach(function(h){h.pts.forEach(function(o,i){if(skip&&skip(o))return;pts.push({x:o.x*iw,y:o.y*ih});if(i&&!(skip&&skip(h.pts[i-1])))segs.push([h.pts[i-1].x*iw,h.pts[i-1].y*ih,o.x*iw,o.y*ih])})});
+  if(ui.fpDraw)ui.fpDraw.pts.slice(0,-1).forEach(function(o){pts.push({x:o.x*iw,y:o.y*ih})});
+  var best=null;pts.forEach(function(o){var d=Math.hypot(o.x-P.x,o.y-P.y);if(d<=thr&&(!best||d<best.d))best={x:o.x,y:o.y,d:d}});if(best)return {x:best.x/iw,y:best.y/ih};
+  var ax=null;if(last&&!free){var L={x:last.x*iw,y:last.y*ih},dx=P.x-L.x,dy=P.y-L.y,T=Math.tan(10*Math.PI/180);if(Math.abs(dy)<=Math.abs(dx)*T){P.y=L.y;ax='h'}else if(Math.abs(dx)<=Math.abs(dy)*T){P.x=L.x;ax='v'}}
+  var bs=null;segs.forEach(function(s){var dx=s[2]-s[0],dy=s[3]-s[1],Lq=dx*dx+dy*dy;if(!Lq)return;var t=Math.max(0,Math.min(1,((P.x-s[0])*dx+(P.y-s[1])*dy)/Lq)),x=s[0]+t*dx,y=s[1]+t*dy,u;
+    if(ax==='h'&&Math.abs(dy)>1e-6){u=(P.y-s[1])/dy;if(u>=0&&u<=1){x=s[0]+u*dx;y=P.y}}else if(ax==='v'&&Math.abs(dx)>1e-6){u=(P.x-s[0])/dx;if(u>=0&&u<=1){x=P.x;y=s[1]+u*dy}}
+    var d=Math.hypot(x-P.x,y-P.y);if(d<=thr&&(!bs||d<bs.d))bs={x:x,y:y,d:d}});
+  if(bs)return {x:bs.x/iw,y:bs.y/ih};return {x:Math.max(0,Math.min(1,P.x/iw)),y:Math.max(0,Math.min(1,P.y/ih))}}
+function fpCur(){return (S.floorplans||[]).filter(function(f){return f.id===ui.fp})[0]}
+function fpDrawCur(){var fp=fpCur(),pl=el('fpCur');if(!fp||!pl||!ui.fpDraw)return;var iw=fp.w||1000,ih=fp.h||700;pl.setAttribute('points',ui.fpDraw.pts.map(function(o){return o.x*iw+','+o.y*ih}).join(' '));if(el('fpPrev'))el('fpPrev').setAttribute('d','')}
+function fpEndHall(stop){var fp=fpCur(),d=ui.fpDraw;if(!fp||!d)return;if(d.pts.length>=2){if(!Array.isArray(fp.halls))fp.halls=[];fp.halls.push({id:uid(),pts:d.pts});ui.fpDraw=stop?null:{pts:[]};save();toast('Hallway added.')}else ui.fpDraw=stop?null:{pts:[]};renderFloor()}
+document.addEventListener('keydown',function(e){if(!ui.fpDraw||ui.view!=='floor'||/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)||el('modal').style.display==='flex')return;
+  if(e.key==='Enter'){e.preventDefault();fpEndHall(false)}else if(e.key==='Escape'){e.preventDefault();fpEndHall(true)}else if(e.key==='Backspace'){e.preventDefault();ui.fpDraw.pts.pop();fpDrawCur()}});
 function renderFloor(){var m=el('main');if(!Array.isArray(S.floorplans))S.floorplans=[];
   var bs=buildings(),bid=curBuilding();ui.fpB=bid;
   var plans=S.floorplans.filter(function(f){return f.bld===bid}),fp=plans.filter(function(f){return f.id===ui.fp})[0]||plans[0]||null;ui.fp=fp?fp.id:null;
@@ -3961,11 +4028,12 @@ function renderFloor(){var m=el('main');if(!Array.isArray(S.floorplans))S.floorp
   var col=fpColor(bid),cls=fpClosets(bid),cpos={};fp.closets.forEach(function(c){if(byId(S.locations,c.id))cpos[c.id]=c});
   var placed={},gk={};fp.pins.forEach(function(p){placed[p.key]=p});groups.forEach(function(g){gk[roomNorm(g.room)]=g});
   var placing=ui.fpPlace||null,showLines=ui.fpLines!==false,focus=ui.fpFocus&&col[ui.fpFocus]?ui.fpFocus:null,iw=fp.w||1000,ih=fp.h||700;
-  // lines from each room to each closet that serves it (only closets placed on this plan)
-  var lines='';if(showLines)fp.pins.forEach(function(p){var g=gk[p.key];if(!g)return;servedBy(g).forEach(function(sv){var c=cpos[sv.id];if(!c)return;var dim=focus&&focus!==sv.id;
-    lines+='<line x1="'+(c.x*iw)+'" y1="'+(c.y*ih)+'" x2="'+(p.x*iw)+'" y2="'+(p.y*ih)+'" stroke="'+col[sv.id]+'" stroke-width="'+Math.min(6,1.6+sv.n*0.35)+'" stroke-opacity="'+(dim?0.08:0.75)+'" stroke-linecap="round" vector-effect="non-scaling-stroke"><title>'+esc(closetName(byId(S.locations,sv.id))+' → '+g.room+': '+sv.n+' port'+(sv.n===1?'':'s'))+'</title></line>'})});
-  h+='<div class="fpwrap"><div class="fpcanvas'+(placing?' placing':'')+'" id="fpC">'+(PHC[fp.img]?'<img id="fpI" src="'+PHC[fp.img]+'" draggable="false" alt="'+esc(fp.name)+'">':'<div class="phmiss" style="height:300px">Picture not on this device yet — reopen your backup file.</div>')+
-    '<svg class="fplines" viewBox="0 0 '+iw+' '+ih+'" preserveAspectRatio="none">'+lines+'</svg>'+
+  if(!Array.isArray(fp.halls))fp.halls=[];var drawing=ui.fpDraw||null,hedit=!drawing&&ui.fpHallEdit,order={};cls.forEach(function(l,i){order[l.id]=i});if(drawing||hedit)placing=null;
+  h+='<div class="fpwrap"><div class="fpcanvas'+(placing?' placing':'')+(drawing?' drawing':'')+(hedit?' hedit':'')+'" id="fpC">'+(PHC[fp.img]?'<img id="fpI" src="'+PHC[fp.img]+'" draggable="false" alt="'+esc(fp.name)+'">':'<div class="phmiss" style="height:300px">Picture not on this device yet — reopen your backup file.</div>')+
+    '<svg class="fplines" id="fpSvg" viewBox="0 0 '+iw+' '+ih+'" preserveAspectRatio="none">'+
+      (showLines||drawing||hedit?fp.halls.map(function(hl,i){return '<polyline class="hall" data-hall="'+i+'" points="'+hl.pts.map(function(o){return o.x*iw+','+o.y*ih}).join(' ')+'"/>'}).join(''):'')+
+      '<g id="fpLinesG"></g>'+(drawing?'<polyline id="fpCur" class="hcur" points=""/><path id="fpPrev" class="hprev" d=""/>':'')+'</svg>'+
+    (hedit?fp.halls.map(function(hl,i){return hl.pts.map(function(o,j){return '<div class="hv" data-h="'+i+'" data-i="'+j+'" style="left:'+(o.x*100)+'%;top:'+(o.y*100)+'%" title="Drag to move this corner. Right-click to remove it."></div>'}).join('')}).join(''):'')+
     fp.pins.map(function(p){var g=gk[p.key],sv=g?servedBy(g):[],dim=focus&&!sv.some(function(x){return x.id===focus}),main=sv[0]?col[sv[0].id]:null;
       return '<div class="pin'+(g?'':' lost')+(ui.fpSel===p.key?' sel':'')+(dim?' dim':'')+'" data-pin="'+esc(p.key)+'" style="left:'+(p.x*100)+'%;top:'+(p.y*100)+'%" title="'+esc(g?(g.room+' — served from '+sv.map(function(x){return closetName(byId(S.locations,x.id))+' ('+x.n+')'}).join(', ')):p.room)+'">'+
         '<span'+(main?' style="background:'+main+';color:'+inkFor(main)+'"':'')+'>'+(sv.length>1?'<i class="pdot" style="background:'+pinFill(sv,col)+'"></i>':'')+esc(g?g.room:p.room)+'</span></div>'}).join('')+
@@ -3973,12 +4041,17 @@ function renderFloor(){var m=el('main');if(!Array.isArray(S.floorplans))S.floorp
       return '<div class="cpin'+(dim?' dim':'')+(ui.fpSelC===c.id?' sel':'')+'" data-cpin="'+c.id+'" style="left:'+(c.x*100)+'%;top:'+(c.y*100)+'%;--cc:'+col[c.id]+'" title="'+esc(closetName(L))+' — drag to move"><span style="background:'+col[c.id]+';color:'+inkFor(col[c.id])+'">▣ '+esc(closetName(L))+'</span></div>'}).join('')+'</div>';
   // side panel: closets (legend), then rooms
   var served={};groups.forEach(function(g){servedBy(g).forEach(function(x){var o=served[x.id]||(served[x.id]={rooms:0,ports:0});o.rooms++;o.ports+=x.n})});
-  h+='<aside class="fpside"><div class="muted" style="font-size:12px;margin-bottom:8px">'+(placing?'Click on the plan where <b>'+esc(placing.closet?closetName(byId(S.locations,placing.closet)):placing.room)+'</b> is. <a href="#" id="fpCancel">Cancel</a>':'Click a closet or room below, then click the plan to place it. Drag a pin to move it.')+'</div>'+
+  h+='<aside class="fpside"><div class="muted" style="font-size:12px;margin-bottom:8px">'+(drawing?'<b style="color:var(--text)">Drawing a hallway.</b> Click along the middle of the hallway, once at each end and at every corner. Double-click or press Enter to finish it and start the next; Backspace takes back a point; Esc stops. Lines snap straight — hold Alt for an angled one. Clicking on another hallway joins them.':hedit?'<b style="color:var(--text)">Editing hallways.</b> Drag a corner to move it; right-click a corner to remove it.':placing?'Click on the plan where <b>'+esc(placing.closet?closetName(byId(S.locations,placing.closet)):placing.room)+'</b> is. <a href="#" id="fpCancel">Cancel</a>':'Click a closet or room below, then click the plan to place it. Drag a pin to move it.')+'</div>'+
     '<div class="row" style="gap:10px;margin:0 0 8px"><label style="margin:0;font-size:13px"><input type="checkbox" id="fpLn"'+(showLines?' checked':'')+' style="width:auto"> Show lines</label>'+(focus?'<a href="#" id="fpAll" style="font-size:13px">Show every closet</a>':'')+'</div>'+
     '<div class="sideHead" style="padding:0 0 4px">Closets</div>'+
     (cls.length?cls.map(function(l){var sv=served[l.id]||{rooms:0,ports:0},on=!!cpos[l.id];
       return '<div class="fprow fpcl'+(focus===l.id?' foc':'')+(placing&&placing.closet===l.id?' on':'')+'" data-focus="'+l.id+'" title="Show only the rooms '+esc(closetName(l))+' serves"><i class="sw" style="background:'+col[l.id]+'"></i><b>'+esc(closetName(l))+'</b>'+
         '<span class="muted" style="margin-left:auto;font-size:11px">'+sv.rooms+' room'+(sv.rooms===1?'':'s')+'</span><button class="ib" data-cplace="'+l.id+'" title="'+(on?'Move it on the plan':'Place it on the plan to draw its lines')+'">'+(on?'Move':'Place')+'</button></div>'}).join(''):'<p class="muted">No closets in this building.</p>')+
+    '<div class="row" style="justify-content:space-between;margin:10px 0 4px"><div class="sideHead" style="padding:0">Hallways</div><span>'+
+      (drawing?'<button class="ib pri" id="fpHDone">Done</button>':'<button class="ib" id="fpHDraw" title="Draw the hallways so the lines follow them">+ Draw</button>'+(fp.halls.length?'<button class="ib" id="fpHEdit">'+(hedit?'Done':'Edit')+'</button>':''))+'</span></div>'+
+    (fp.halls.length?fp.halls.map(function(hl,i){return '<div class="fprow fphall" data-hrow="'+i+'"><i class="sw" style="background:#64748b"></i>Hallway '+(i+1)+'<span class="muted" style="margin-left:auto;font-size:11px">'+hl.pts.length+' points</span><button class="ib" data-hdel="'+i+'" title="Remove this hallway (Ctrl+Z brings it back)">✕</button></div>'}).join('')
+      :'<p class="muted" style="font-size:12px;margin:2px 0">None yet — lines go straight. Draw the hallways and the lines will run along them.</p>')+
+    '<div class="muted" id="fpLost" style="font-size:12px"></div>'+
     '<div class="sideHead" style="padding:10px 0 4px">Rooms</div>'+
     (groups.length?groups.map(function(g){var k=roomNorm(g.room),pl=placed[k],sv=servedBy(g),dim=focus&&!sv.some(function(x){return x.id===focus});return '<div class="fprow'+(pl?' done':'')+(placing&&placing.key===k?' on':'')+(dim?' dim':'')+'" data-room="'+esc(k)+'"><i class="sw round" style="background:'+pinFill(sv,col)+'"></i><b>'+esc(g.room)+'</b><span class="muted mono" style="margin-left:auto;font-size:11px">'+(pl?'':'not pinned · ')+g.drops.length+'</span></div>'}).join('')
       :'<p class="muted">No rooms in this building yet. Set rooms on ports first (Rooms tab ▸ Set rooms…).</p>')+
@@ -3992,7 +4065,28 @@ function renderFloor(){var m=el('main');if(!Array.isArray(S.floorplans))S.floorp
   if(el('fpAll'))el('fpAll').onclick=function(e){e.preventDefault();ui.fpFocus=null;renderFloor()};
   el('fpLn').onchange=function(){ui.fpLines=el('fpLn').checked;renderFloor()};
   if(el('fpCancel'))el('fpCancel').onclick=function(e){e.preventDefault();ui.fpPlace=null;renderFloor()};
-  C.onclick=function(ev){if(!ui.fpPlace||ev.target.closest('.pin,.cpin'))return;var q=rel(ev),pl=ui.fpPlace;
+  var kpx=function(){return iw/Math.max(50,C.clientWidth||900)};
+  if(showLines){var LS=fpLinesSvg(fp,gk,cpos,col,order,focus,iw,ih,kpx());el('fpLinesG').innerHTML=LS.svg;
+    if(LS.lost)el('fpLost').innerHTML='<span style="color:var(--warn,#f59e0b)">'+LS.lost+' line'+(LS.lost===1?'':'s')+' dashed — no hallway joins that room to its closet.</span>'}
+  if(el('fpHDraw'))el('fpHDraw').onclick=function(){ui.fpDraw={pts:[]};ui.fpHallEdit=false;ui.fpPlace=null;ui.fpSel=ui.fpSelC=null;renderFloor()};
+  if(el('fpHDone'))el('fpHDone').onclick=function(){fpEndHall(true)};
+  if(el('fpHEdit'))el('fpHEdit').onclick=function(){ui.fpHallEdit=!ui.fpHallEdit;ui.fpPlace=null;renderFloor()};
+  m.querySelectorAll('[data-hdel]').forEach(function(b){b.onclick=function(e){e.stopPropagation();fp.halls.splice(+b.getAttribute('data-hdel'),1);commit();toast('Hallway removed — Ctrl+Z brings it back.')}});
+  m.querySelectorAll('[data-hrow]').forEach(function(rw){var hl=function(on){var q=m.querySelector('.hall[data-hall="'+rw.getAttribute('data-hrow')+'"]');if(q)q.classList.toggle('hi',on)};rw.onmouseenter=function(){hl(true)};rw.onmouseleave=function(){hl(false)}});
+  if(drawing){fpDrawCur();
+    var pick=function(ev){var d=ui.fpDraw;return hallPick(fp,rel(ev),d.pts[d.pts.length-1],ev.altKey,iw,ih,12*kpx())};
+    C.onpointermove=function(ev){var d=ui.fpDraw;if(!d||!d.pts.length)return;var a=d.pts[d.pts.length-1],q=pick(ev);el('fpPrev').setAttribute('d','M'+a.x*iw+' '+a.y*ih+'L'+q.x*iw+' '+q.y*ih)};
+    C.ondblclick=function(ev){ev.preventDefault();fpEndHall(false)}}
+  m.querySelectorAll('.hv').forEach(function(pe){var hi=+pe.getAttribute('data-h'),pi=+pe.getAttribute('data-i'),hl=fp.halls[hi],pt=hl.pts[pi],drag=null;
+    var same=function(o){return Math.abs(o.x-pt.x)<1e-6&&Math.abs(o.y-pt.y)<1e-6};
+    pe.onpointerdown=function(ev){if(ev.button!==0)return;ev.stopPropagation();drag={x:ev.clientX,y:ev.clientY,moved:false};pe.setPointerCapture(ev.pointerId)};
+    pe.onpointermove=function(ev){if(!drag)return;if(Math.abs(ev.clientX-drag.x)+Math.abs(ev.clientY-drag.y)>4)drag.moved=true;if(!drag.moved)return;var q=hallPick(fp,rel(ev),null,true,iw,ih,12*kpx(),same);pe.style.left=q.x*100+'%';pe.style.top=q.y*100+'%'};
+    pe.onpointerup=function(ev){if(!drag)return;var d=drag;drag=null;if(!d.moved)return;var q=hallPick(fp,rel(ev),null,true,iw,ih,12*kpx(),same),ox=pt.x,oy=pt.y;
+      fp.halls.forEach(function(h2){h2.pts.forEach(function(o){if(Math.abs(o.x-ox)<1e-6&&Math.abs(o.y-oy)<1e-6){o.x=q.x;o.y=q.y}})});save();renderFloor()};
+    pe.oncontextmenu=function(ev){ev.preventDefault();ev.stopPropagation();hl.pts.splice(pi,1);if(hl.pts.length<2)fp.halls.splice(hi,1);save();renderFloor()}});
+  C.onclick=function(ev){if(ui.fpDraw){var d=ui.fpDraw,q=hallPick(fp,rel(ev),d.pts[d.pts.length-1],ev.altKey,iw,ih,12*kpx()),a=d.pts[d.pts.length-1];
+      var raw=rel(ev);if(a&&(Math.hypot((a.x-q.x)*iw,(a.y-q.y)*ih)<3*kpx()||Math.hypot((a.x-raw.x)*iw,(a.y-raw.y)*ih)<10*kpx()))return;d.pts.push(q);fpDrawCur();return}
+    if(!ui.fpPlace||ev.target.closest('.pin,.cpin'))return;var q=rel(ev),pl=ui.fpPlace;
     if(pl.closet){fp.closets=fp.closets.filter(function(c){return c.id!==pl.closet});fp.closets.push({id:pl.closet,x:q.x,y:q.y});ui.fpPlace=null;save();return renderFloor()}
     var k=pl.key;fp.pins=fp.pins.filter(function(p){return p.key!==k});fp.pins.push({key:k,room:pl.room,x:q.x,y:q.y});
     // next unpinned room is ready to place, so a whole floor goes quickly
