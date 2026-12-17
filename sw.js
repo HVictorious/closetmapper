@@ -1,14 +1,15 @@
 // Closet Mapper service worker: lets the app open and work with no signal (closets often have none).
 // The page itself is fetched fresh whenever there is a connection, so updates still arrive straight away.
-const V = 'cm-4.3.3';
-const SHELL = ['./', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './favicon-32.png'];
+const V = 'cm-4.3.4';
+const LIBC = 'cm-libs';   // outside libraries (QR code maker and reader, fonts): kept across app updates
+const SHELL = ['./', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './favicon-32.png', './lib/supabase-2.45.4.js'];
 const LIBS = /^https:\/\/(cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com|unpkg\.com|fonts\.googleapis\.com|fonts\.gstatic\.com)\//;
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V && k !== LIBC).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
 function timeout(ms) { return new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms)); }
@@ -35,7 +36,7 @@ self.addEventListener('fetch', e => {
   }
   if (LIBS.test(r.url)) {
     // libraries and fonts: versioned URLs, so the cached copy is fine; refresh it in the background
-    e.respondWith(caches.open(V).then(c => c.match(r).then(m => {
+    e.respondWith(caches.open(LIBC).then(c => c.match(r).then(m => {
       const net = fetch(r).then(res => { if (res && (res.ok || res.type === 'opaque')) c.put(r, res.clone()); return res; }).catch(() => m);
       return m || net;
     })));
