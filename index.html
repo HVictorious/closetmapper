@@ -398,6 +398,7 @@ table.rpt .n{text-align:right;font-family:var(--mono)}table.rpt tr.tot td{font-w
 .fpcanvas img.clean{background:#0f1821}[data-theme=light] .fpcanvas img.clean{filter:invert(1) hue-rotate(180deg)}
 .fplines .rshape{fill-opacity:.3;stroke-opacity:.85;stroke-width:1.5px;vector-effect:non-scaling-stroke}.fplines .rshape.dim{fill-opacity:.05;stroke-opacity:.15}
 .pin.inroom{transform:translate(-50%,-50%)}.pin.inroom::after{display:none}
+.pin.guess span{outline:2px dashed #fbbf24;outline-offset:2px}
 </style></head><body>
 <div id="shell">
 <aside id="side" aria-label="Sites, closets and racks"></aside>
@@ -455,7 +456,7 @@ function kindRow(k){for(var i=0;i<DEVICE_KINDS.length;i++)if(DEVICE_KINDS[i][0]=
 function kindOpts(){return DEVICE_KINDS.map(function(k){return [k[0],k[1]]})}
 function portsTxt(d){return (d.portCount?d.portCount+(d.kind==='pdu'||d.kind==='ups'?' outlets':sfpMain(d)?' SFP+ ports':' ports'):(d.kind==='pdu'||d.kind==='ups'?'no outlets':'no ports'))+(d.sfp?' + '+d.sfp+' SFP+':'')}
 function deviceColor(d){return d.color||DEV_FALLBACK[d.kind]||'#2563eb'}
-var APP_VERSION='4.7.0'; // bump on every revision; the delivered file is named closet-mapper-v<version>.html
+var APP_VERSION='4.8.0'; // bump on every revision; the delivered file is named closet-mapper-v<version>.html
 
 var Q='"'; // double-quote char used when building the cable rows on the Labels tab
 function siteFold(){var c={};(S.sites||[]).forEach(function(st,i){if(i>0)c[st.id]=true});return c}
@@ -4073,11 +4074,12 @@ function pdfImport(file,fp){toast('Reading the PDF…');var lib,doc,cache={},pag
       el('piStat').innerHTML='<b>'+cur.pins.length+' of '+groups.length+'</b> of your rooms found by their number on the plan.'+(cur.missing.length?'<div class="muted" style="margin-top:4px">Not on this page: '+esc(cur.missing.slice(0,25).join(', '))+(cur.missing.length>25?' …':'')+' — pin those by hand.</div>':'')},60)}
     ['piW','piS'].forEach(function(id){el(id).oninput=redo});el('piT').onchange=redo;redo();
     el('piGo').onclick=function(){if(!cur)return;var nm=el('piN')?el('piN').value:null,ol=el('piO').checked;closeOvl('pdfov');pdfApply(fp,svgData(cur.svg),cur.W,cur.H,cur.pins,nm,ol,'clean')}}}
-function pdfApply(fp,data,w,h,pins,name,outline,kind){if(kind==null)kind=pins?'clean':'';var pid=uid();phPut(pid,data);if(cloudOn()&&CS.team)photoUpload(pid,data).catch(function(){});
+function pdfApply(fp,data,w,h,pins,name,outline,kind,closets){if(kind==null)kind=pins?'clean':'';var pid=uid();phPut(pid,data);if(cloudOn()&&CS.team)photoUpload(pid,data).catch(function(){});
   if(fp){phPut(fp.img,null);photoRemove(fp.img);fp.img=pid;fp.w=w;fp.h=h;fp.kind=kind;fp.shapes={};
     if(pins)pins.forEach(function(p){fp.pins=fp.pins.filter(function(x){return x.key!==p.key});fp.pins.push(p)});
     if((fp.closets||[]).length||(fp.halls||[]).length)toast('New drawing in place — check your closets and hallways still line up.')}
   else{fp={id:uid(),bld:ui.fpB,name:(name||'').trim()||'Floor plan',img:pid,w:w,h:h,kind:kind,pins:pins||[],closets:[],halls:[],shapes:{}};S.floorplans.push(fp);ui.fp=fp.id}
+  if(closets&&closets.length){if(!Array.isArray(fp.closets))fp.closets=[];closets.forEach(function(c){fp.closets=fp.closets.filter(function(x){return x.id!==c.id});fp.closets.push(c)})}
   ui.fpZ&&delete ui.fpZ[fp.id];commit();
   if(outline&&fp.pins.length){toast('Outlining rooms…');setTimeout(function(){fpOutline(fp).then(function(r){save();renderFloor();toast(r.done+' of '+r.of+' rooms outlined.'+(r.failed.length?' Not found: '+r.failed.slice(0,6).join(', ')+(r.failed.length>6?'…':''):''))}).catch(function(e){toast(e.message,1)})},60)}}
 // ================= CLEAN PICTURES: tidy a scan or photo of a floor plan, read its room numbers, pin the rooms =================
@@ -4086,70 +4088,167 @@ function loadTess(){if(window.Tesseract)return Promise.resolve(window.Tesseract)
   var srcs=['lib/tesseract-'+TESS_V+'/tesseract.min.js','https://cdn.jsdelivr.net/npm/tesseract.js@'+TESS_V+'/dist/tesseract.min.js'];
   return new Promise(function(ok,no){(function next(i){if(i>=srcs.length)return no(new Error('Could not load the text reader. Check your connection and try again.'));
     var sc=document.createElement('script');sc.src=srcs[i];sc.onload=function(){if(!window.Tesseract)return next(i+1);TESS_LOCAL=i===0;ok(window.Tesseract)};sc.onerror=function(){sc.remove();next(i+1)};document.head.appendChild(sc)})(0)})}
-// every word the reader finds, grouped in lines: [[{t,c,b:{x0,y0,x1,y1}}]]
-function ocrWords(canvas,onProg){return loadTess().then(function(T){var abs=function(x){return new URL(x,location.href).href},base='lib/tesseract-'+TESS_V+'/',
-    opt=TESS_LOCAL&&/^https?:/.test(location.protocol)?{workerPath:abs(base+'worker.min.js'),corePath:abs(base+'core'),langPath:abs(base+'lang')}:{};
-  opt.logger=function(m){if(onProg&&m&&m.status==='recognizing text')onProg(m.progress)};
-  return T.createWorker('eng',1,opt).then(function(w){return w.setParameters({tessedit_pageseg_mode:'11',tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789- '})
-    .then(function(){return w.recognize(canvas,{},{blocks:true})}).then(function(r){w.terminate();var out=[];
-      (r.data.blocks||[]).forEach(function(b){(b.paragraphs||[]).forEach(function(p){(p.lines||[]).forEach(function(l){out.push((l.words||[]).map(function(x){return {t:x.text||'',c:x.confidence||0,b:x.bbox}}))})})});
-      if(!out.length&&r.data.words)out=[r.data.words.map(function(x){return {t:x.text||'',c:x.confidence||0,b:x.bbox}})];return out},function(e){try{w.terminate()}catch(_){}throw e})})})}
 // common misreads in room numbers: O→0, I/l→1, S→5, B→8, Z→2
 function ocrFix(t){var a=t.replace(/[^a-z0-9]/gi,''),d=(a.match(/\d/g)||[]).length;if(!d||d*2<a.length)return t;return t.replace(/[Oo]/g,'0').replace(/[Il|i]/g,'1').replace(/[Ss]/g,'5').replace(/B/g,'8').replace(/[Zz]/g,'2')}
-function ocrMatch(lines,groups){var keys={},hits={},roomish=[],other=[];groups.forEach(function(g){keys[roomNorm(g.room)]=g});
-  lines.forEach(function(ws){for(var i=0;i<ws.length;i++){var w=ws[i],t=(w.t||'').trim(),bb=w.b,c=w.c;if(!t||!bb)continue;var cands=[t,ocrFix(t)];
-    if(/^(rm|room)\.?$/i.test(t)&&ws[i+1]){var n=ws[i+1];cands=[n.t,ocrFix(n.t)];bb={x0:Math.min(bb.x0,n.b.x0),y0:Math.min(bb.y0,n.b.y0),x1:Math.max(bb.x1,n.b.x1),y1:Math.max(bb.y1,n.b.y1)};c=Math.min(c,n.c);i++}
-    var k=null,exact=false;cands.some(function(x,ci){var kk=roomNorm(x);if(kk&&keys[kk]){k=kk;exact=ci===0;return true}});
-    if(k&&(c>=35||(exact&&k.length>=2))){var hg=bb.y1-bb.y0;if(!hits[k]||hg>hits[k].h)hits[k]={k:k,b:bb,h:hg}}else if(roomishText(ocrFix(t))&&c>=50)roomish.push(bb);else if(c>=60&&t.length>1)other.push(bb)}});
-  return {hits:hits,roomish:roomish,other:other}}
 // chamfer distance from every pixel to the nearest pixel where src[i]==want
 function chamfer(src,w,h,want){var n=w*h,D=new Float32Array(n),i,x,y,v,R2=1.4142;for(i=0;i<n;i++)D[i]=src[i]===want?0:1e9;
   for(y=0;y<h;y++)for(x=0;x<w;x++){i=y*w+x;v=D[i];if(!v)continue;if(x>0&&D[i-1]+1<v)v=D[i-1]+1;if(y>0){if(D[i-w]+1<v)v=D[i-w]+1;if(x>0&&D[i-w-1]+R2<v)v=D[i-w-1]+R2;if(x<w-1&&D[i-w+1]+R2<v)v=D[i-w+1]+R2}D[i]=v}
   for(y=h-1;y>=0;y--)for(x=w-1;x>=0;x--){i=y*w+x;v=D[i];if(!v)continue;if(x<w-1&&D[i+1]+1<v)v=D[i+1]+1;if(y<h-1){if(D[i+w]+1<v)v=D[i+w]+1;if(x<w-1&&D[i+w+1]+R2<v)v=D[i+w+1]+R2;if(x>0&&D[i+w-1]+R2<v)v=D[i+w-1]+R2}D[i]=v}
   return D}
-// even out the lighting (photos), giving ink 0..1 per pixel and a clean grey copy for the text reader
+// even out the lighting (photos), giving ink 0..1 per pixel, which pixels are coloured ink (red room numbers, highlighted closets), and a grey copy for the reader
 function imgPrep(img){var W0=img.naturalWidth||img.width,H0=img.naturalHeight||img.height,sc=Math.min(2,2600/Math.max(W0,H0)),w=Math.round(W0*sc),h=Math.round(H0*sc),cv=document.createElement('canvas');cv.width=w;cv.height=h;
-  var x=cv.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(img,0,0,w,h);var d=x.getImageData(0,0,w,h),px=d.data,n=w*h,L=new Float32Array(n),i;
-  for(i=0;i<n;i++)L[i]=0.299*px[i*4]+0.587*px[i*4+1]+0.114*px[i*4+2];
-  var B=Math.max(16,Math.round(Math.max(w,h)/48)),gw=Math.ceil(w/B),gh=Math.ceil(h/B),G=new Float32Array(gw*gh),G2=new Float32Array(gw*gh),gx,gy,yy,xx;
-  for(gy=0;gy<gh;gy++)for(gx=0;gx<gw;gx++){var mx=0;for(yy=gy*B;yy<Math.min(h,gy*B+B);yy+=2)for(xx=gx*B;xx<Math.min(w,gx*B+B);xx+=2){var l=L[yy*w+xx];if(l>mx)mx=l}G[gy*gw+gx]=mx}
-  // paper is the brightest thing nearby; a 3x3 max then a blur keeps dark blocks (stairs, columns) from being mistaken for paper
-  for(gy=0;gy<gh;gy++)for(gx=0;gx<gw;gx++){var m2=0;for(var dy=-1;dy<=1;dy++)for(var dx=-1;dx<=1;dx++){var qx=gx+dx,qy=gy+dy;if(qx>=0&&qy>=0&&qx<gw&&qy<gh&&G[qy*gw+qx]>m2)m2=G[qy*gw+qx]}G2[gy*gw+gx]=m2}
+  var x=cv.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(img,0,0,w,h);var d=x.getImageData(0,0,w,h),px=d.data,n=w*h,L=new Float32Array(n),rgb=new Uint8ClampedArray(n*3),col=new Uint8Array(n),nCol=0,i;
+  for(i=0;i<n;i++){var r=px[i*4],g=px[i*4+1],bl=px[i*4+2],mx=Math.max(r,g,bl),mn=Math.min(r,g,bl);L[i]=0.299*r+0.587*g+0.114*bl;rgb[i*3]=r;rgb[i*3+1]=g;rgb[i*3+2]=bl;if(mx-mn>45&&(mx-mn)/(mx||1)>0.25){col[i]=1;nCol++}}
+  var B=Math.max(16,Math.round(Math.max(w,h)/48)),gw=Math.ceil(w/B),gh=Math.ceil(h/B),G=new Float32Array(gw*gh),G2=new Float32Array(gw*gh),gx,gy,yy,xx,dy,dx,qx,qy;
+  for(gy=0;gy<gh;gy++)for(gx=0;gx<gw;gx++){var mx2=0;for(yy=gy*B;yy<Math.min(h,gy*B+B);yy+=2)for(xx=gx*B;xx<Math.min(w,gx*B+B);xx+=2){var l=L[yy*w+xx];if(l>mx2)mx2=l}G[gy*gw+gx]=mx2}
+  for(gy=0;gy<gh;gy++)for(gx=0;gx<gw;gx++){var m2=0;for(dy=-1;dy<=1;dy++)for(dx=-1;dx<=1;dx++){qx=gx+dx;qy=gy+dy;if(qx>=0&&qy>=0&&qx<gw&&qy<gh&&G[qy*gw+qx]>m2)m2=G[qy*gw+qx]}G2[gy*gw+gx]=m2}
   for(gy=0;gy<gh;gy++)for(gx=0;gx<gw;gx++){var sm=0,cn=0;for(dy=-1;dy<=1;dy++)for(dx=-1;dx<=1;dx++){qx=gx+dx;qy=gy+dy;if(qx>=0&&qy>=0&&qx<gw&&qy<gh){sm+=G2[qy*gw+qx];cn++}}G[gy*gw+gx]=sm/cn}
   var ink=new Float32Array(n),hist=new Int32Array(256);
   for(yy=0;yy<h;yy++){var fy=Math.min(gh-1.001,Math.max(0,yy/B-0.5)),y0=Math.floor(fy),ty=fy-y0;for(xx=0;xx<w;xx++){var fx=Math.min(gw-1.001,Math.max(0,xx/B-0.5)),x0=Math.floor(fx),tx=fx-x0,
     a=G[y0*gw+x0],b=G[y0*gw+Math.min(gw-1,x0+1)],c=G[Math.min(gh-1,y0+1)*gw+x0],e=G[Math.min(gh-1,y0+1)*gw+Math.min(gw-1,x0+1)],bg=Math.max(40,(a*(1-tx)+b*tx)*(1-ty)+(c*(1-tx)+e*tx)*ty);
-    i=yy*w+xx;var v=Math.max(0,Math.min(1,1-L[i]/bg));ink[i]=v;hist[Math.round(v*255)]++;var g=Math.round(255*(1-v));px[i*4]=px[i*4+1]=px[i*4+2]=g;px[i*4+3]=255}}
+    i=yy*w+xx;var v=Math.max(0,Math.min(1,1-L[i]/bg));if(col[i])v=Math.max(v,0.75);ink[i]=v;hist[Math.round(v*255)]++;var gg=Math.round(255*(1-v));px[i*4]=px[i*4+1]=px[i*4+2]=gg;px[i*4+3]=255}}
   x.putImageData(d,0,0);
-  // Otsu: the darkness that best splits lines from paper
   var tot=n,sum=0,sB=0,wB=0,best=0,thr=0.5;for(i=0;i<256;i++)sum+=i*hist[i];
   for(i=0;i<256;i++){wB+=hist[i];if(!wB)continue;var wF=tot-wB;if(!wF)break;sB+=i*hist[i];var mB=sB/wB,mF=(sum-sB)/wF,bt=wB*wF*(mB-mF)*(mB-mF);if(bt>best){best=bt;thr=i/255}}
-  return {w:w,h:h,ink:ink,gray:cv,otsu:Math.max(0.12,Math.min(0.8,thr))}}
-// the cleaned drawing: dark background, light lines, thin lines and specks dropped, room numbers that became pins taken out
+  thr=Math.max(0.12,Math.min(0.8,thr));
+  // how thick the lines are: thin-walled plans shouldn't have their walls filtered away by default
+  var Bn=new Uint8Array(n);for(i=0;i<n;i++)if(ink[i]>thr&&!col[i])Bn[i]=1;var Din=chamfer(Bn,w,h,0),ws=[];
+  for(i=w+1;i<n-w-1;i+=3)if(Din[i]>0&&Din[i]<20&&Din[i]>=Din[i-1]&&Din[i]>=Din[i+1]&&Din[i]>=Din[i-w]&&Din[i]>=Din[i+w])ws.push(Din[i]);
+  ws.sort(function(p,q){return p-q});var stroke=ws.length?ws[ws.length>>1]*2:3;
+  return {w:w,h:h,ink:ink,gray:cv,otsu:thr,col:col,rgb:rgb,colourText:nCol>n*0.0004,stroke:stroke}}
+// the pieces of a layer that look like letters, grouped into words at any angle
+function textClusters(bin,w,h,loose){var n=w*h,lab=new Int32Array(n),comps=[],md=Math.max(w,h),sMin=Math.max(5,md*0.0035),sMax=md*0.04,stk=[],id=0,i;
+  for(i=0;i<n;i++){if(!bin[i]||lab[i])continue;id++;lab[i]=id;stk.push(i);var px=[],x0=w,y0=h,x1=0,y1=0,big=false;
+    while(stk.length){var q=stk.pop(),qx=q%w,qy=(q-qx)/w;if(!big){px.push(q);if(px.length>sMax*sMax*0.9){big=true;px=null}}if(qx<x0)x0=qx;if(qx>x1)x1=qx;if(qy<y0)y0=qy;if(qy>y1)y1=qy;
+      for(var dy=-1;dy<=1;dy++)for(var dx=-1;dx<=1;dx++){if(!dx&&!dy)continue;var X=qx+dx,Y=qy+dy;if(X<0||Y<0||X>=w||Y>=h)continue;var j=Y*w+X;if(bin[j]&&!lab[j]){lab[j]=id;stk.push(j)}}}
+    var bw=x1-x0+1,bh=y1-y0+1,sz=Math.max(bw,bh);if(big||sz>sMax*1.6||sz<sMin*0.45||px.length<5)continue;
+    comps.push({x0:x0,y0:y0,x1:x1,y1:y1,cx:(x0+x1)/2,cy:(y0+y1)/2,s:Math.min(sz,sMax),px:px})}
+  var par=comps.map(function(_,k){return k});function f(k){while(par[k]!==k)k=par[k]=par[par[k]];return k}
+  var G=sMax,grid={};comps.forEach(function(c,k){var key=Math.floor(c.cx/G)+','+Math.floor(c.cy/G);(grid[key]=grid[key]||[]).push(k)});
+  comps.forEach(function(a,k){var gx=Math.floor(a.cx/G),gy=Math.floor(a.cy/G);for(var dy=-1;dy<=1;dy++)for(var dx=-1;dx<=1;dx++){(grid[(gx+dx)+','+(gy+dy)]||[]).forEach(function(j){if(j<=k)return;var b=comps[j],
+      gX=Math.max(0,Math.max(a.x0,b.x0)-Math.min(a.x1,b.x1)),gY=Math.max(0,Math.max(a.y0,b.y0)-Math.min(a.y1,b.y1)),ms=Math.max(a.s,b.s);
+      if(Math.hypot(gX,gY)<0.5*ms&&Math.hypot(a.cx-b.cx,a.cy-b.cy)<1.25*ms&&ms/Math.min(a.s,b.s)<2.6)par[f(j)]=f(k)})}});
+  var groups={};comps.forEach(function(c,k){(groups[f(k)]=groups[f(k)]||[]).push(c)});
+  var out=[];Object.keys(groups).forEach(function(g){var cs=groups[g];if(cs.length>14)return;var x0=w,y0=h,x1=0,y1=0,ss=cs.map(function(c){return c.s}).sort(function(p,q){return p-q}),med=ss[ss.length>>1];
+    cs.forEach(function(c){if(c.x0<x0)x0=c.x0;if(c.y0<y0)y0=c.y0;if(c.x1>x1)x1=c.x1;if(c.y1>y1)y1=c.y1});
+    var ang=0;if(cs.length>=2){var mx=0,my=0;cs.forEach(function(c){mx+=c.cx;my+=c.cy});mx/=cs.length;my/=cs.length;var sxx=0,syy=0,sxy=0;cs.forEach(function(c){sxx+=(c.cx-mx)*(c.cx-mx);syy+=(c.cy-my)*(c.cy-my);sxy+=(c.cx-mx)*(c.cy-my)});
+      ang=0.5*Math.atan2(2*sxy,sxx-syy)*180/Math.PI;if(Math.abs(ang)<7)ang=0;
+      if(!loose){var t=ang*Math.PI/180,res=0;cs.forEach(function(c){var d=-(c.cx-mx)*Math.sin(t)+(c.cy-my)*Math.cos(t);res+=d*d});if(Math.sqrt(res/cs.length)>0.3*med||ss[ss.length-1]/ss[0]>1.9)return}}
+    else{var c0=cs[0],bw=c0.x1-c0.x0+1,bh=c0.y1-c0.y0+1;if(!loose||bw<bh*1.05)return}
+    var pxs=[];cs.forEach(function(c){pxs=pxs.concat(c.px)});out.push({x0:x0,y0:y0,x1:x1,y1:y1,cx:(x0+x1)/2,cy:(y0+y1)/2,s:med,n:cs.length,ang:ang,px:pxs,cs:cs})});
+  return out.slice(0,700)}
+// every word candidate, straightened and enlarged, on one sheet so the reader sees clean words with nothing touching them
+function textSheet(cl,P,T){T=T||40;var w=P.w,SW=2400,X=40,Y=40,rows=[],row=[],rowH=0,cells=[];
+  cl.forEach(function(c,ci){var angs=Math.abs(c.ang)>55?[c.ang,c.ang-180]:[c.ang];angs.forEach(function(a){var k=T/Math.max(4,c.s),r=a*Math.PI/180,bw=c.x1-c.x0+3,bh=c.y1-c.y0+3,
+      cw=(Math.abs(bw*Math.cos(r))+Math.abs(bh*Math.sin(r)))*k+24,ch=(Math.abs(bw*Math.sin(r))+Math.abs(bh*Math.cos(r)))*k+24;
+      if(X+cw>SW){rows.push({cells:row,h:rowH});X=40;row=[];rowH=0}var cell={ci:ci,a:a,x:X,w:cw,h:ch,k:k,words:[]};row.push(cell);cells.push(cell);X+=cw+60;if(ch>rowH)rowH=ch})});
+  if(row.length)rows.push({cells:row,h:rowH});rows.forEach(function(rw){rw.cells.forEach(function(c){c.y=Y+(rw.h-c.h)/2});Y+=rw.h+50});
+  var cv=document.createElement('canvas');cv.width=SW;cv.height=Math.max(100,Y+20);var x=cv.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,cv.width,cv.height);x.imageSmoothingQuality='high';
+  cells.forEach(function(cell){var c=cl[cell.ci],ox=c.x0-1,oy=c.y0-1,bw=c.x1-c.x0+3,bh=c.y1-c.y0+3,t=document.createElement('canvas');t.width=bw;t.height=bh;var tx=t.getContext('2d'),im=tx.createImageData(bw,bh),D=im.data,on=new Uint8Array(bw*bh);
+    c.px.forEach(function(i){var px=i%w,py=(i-px)/w;for(var dy=-1;dy<=1;dy++)for(var dx=-1;dx<=1;dx++){var X2=px-ox+dx,Y2=py-oy+dy;if(X2>=0&&Y2>=0&&X2<bw&&Y2<bh)on[Y2*bw+X2]=1}});
+    for(var q=0;q<bw*bh;q++){var gx=q%bw+ox,gy=((q-q%bw)/bw)+oy,v=255;if(on[q]&&gx>=0&&gy>=0&&gx<w&&gy<P.h){var gi=gy*w+gx,iv=P.col[gi]?1:Math.min(1,P.ink[gi]*1.25);v=Math.round(255*(1-iv))}D[q*4]=D[q*4+1]=D[q*4+2]=v;D[q*4+3]=255}
+    tx.putImageData(im,0,0);x.save();x.translate(cell.x+cell.w/2,cell.y+cell.h/2);x.rotate(-cell.a*Math.PI/180);x.scale(cell.k,cell.k);x.drawImage(t,-bw/2,-bh/2);x.restore()});
+  return {canvas:cv,cells:cells}}
+function tessWords(r){var out=[];(r.data.blocks||[]).forEach(function(b){(b.paragraphs||[]).forEach(function(p){(p.lines||[]).forEach(function(l){out.push((l.words||[]).map(function(x){return {t:x.text||'',c:x.confidence||0,b:x.bbox}}))})})});
+  if(!out.length&&r.data.words)out=[r.data.words.map(function(x){return {t:x.text||'',c:x.confidence||0,b:x.bbox}})];return out}
+// read a picture's room numbers and closet labels. Two passes: every word candidate on its own (any angle), then the whole page for anything missed.
+function readPlanText(P,groups,closets,onProg){var keys={},ck=[];groups.forEach(function(g){keys[roomNorm(g.room)]=g});
+  // closet labels: a closet's own name, or a part of it only that closet has (IDF1 in HS-IDF1)
+  var parts={};closets.forEach(function(l){var nm=closetName(l).toUpperCase(),toks=nm.split(/[^A-Z0-9]+/).filter(function(t){return t.length>=3});ck.push({id:l.id,whole:nm.replace(/[^A-Z0-9]/g,''),toks:toks});toks.forEach(function(t){parts[t]=(parts[t]||0)+1})});
+  function closetOf(t){var u=t.toUpperCase().replace(/[^A-Z0-9]/g,''),fx=ocrFix(t).toUpperCase().replace(/[^A-Z0-9]/g,'');if(u.length<3)return null;var hit=null;
+    ck.some(function(c){if(c.whole===u||c.whole===fx||c.toks.some(function(t2){return parts[t2]===1&&(t2===u||t2===fx)})){hit=c.id;return true}});return hit}
+  return loadTess().then(function(T){var abs=function(x){return new URL(x,location.href).href},base='lib/tesseract-'+TESS_V+'/',
+      opt=TESS_LOCAL&&/^https?:/.test(location.protocol)?{workerPath:abs(base+'worker.min.js'),corePath:abs(base+'core'),langPath:abs(base+'lang')}:{},pass=0;
+    opt.logger=function(m){if(onProg&&m&&m.status==='recognizing text')onProg((pass+m.progress)/2)};
+    return T.createWorker('eng',1,opt).then(function(wk){var phrases=[],w=P.w,h=P.h,n=w*h;
+      var colBin=new Uint8Array(n),blkBin=new Uint8Array(n),i;for(i=0;i<n;i++){if(P.col[i])colBin[i]=1;else if(P.ink[i]>P.otsu)blkBin[i]=1}
+      var cl=(P.colourText?textClusters(colBin,w,h,true):[]).concat(textClusters(blkBin,w,h,false)).slice(0,800);
+      var sh=textSheet(cl,P);
+      return wk.setParameters({tessedit_pageseg_mode:'11',tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789- '})
+        .then(function(){return cl.length?wk.recognize(sh.canvas,{},{blocks:true}):{data:{blocks:[]}}}).then(function(r){
+          tessWords(r).forEach(function(line){line.forEach(function(wd){if(!wd.b)return;var mx=(wd.b.x0+wd.b.x1)/2,my=(wd.b.y0+wd.b.y1)/2;
+            sh.cells.some(function(c){if(mx>=c.x-8&&mx<=c.x+c.w+8&&my>=c.y-8&&my<=c.y+c.h+8){c.words.push(wd);return true}})})});
+          function keyOf(t){var r=null;[t,ocrFix(t)].some(function(x){var kk=roomNorm(x);if(kk&&keys[kk]){r=kk;return true}});return r}
+          sh.cells.forEach(function(c){c.words.sort(function(p,q){return p.b.x0-q.b.x0});c.text=c.words.map(function(x){return x.t}).join(' ').trim();c.conf=c.words.length?Math.min.apply(null,c.words.map(function(x){return x.c})):0;
+            c.toks=c.text.split(/\s+/).filter(Boolean);c.keys=c.toks.map(keyOf).filter(Boolean)});
+          var seen={};sh.cells.forEach(function(c){c.keys.forEach(function(k){seen[k]=(seen[k]||0)+1})});
+          var again=sh.cells.filter(function(c){return c.text.length<=12&&(!c.keys.length&&!closetOf(c.text)||c.keys.some(function(k){return seen[k]>1}))});
+          // one word at a time is slower but more careful
+          return wk.setParameters({tessedit_pageseg_mode:'7'}).then(function(){var chain=Promise.resolve();again.forEach(function(c){chain=chain.then(function(){
+              return wk.recognize(sh.canvas,{rectangle:{left:Math.max(0,Math.round(c.x-6)),top:Math.max(0,Math.round(c.y-6)),width:Math.round(c.w+12),height:Math.round(c.h+12)}}).then(function(r){
+                var t=(r.data.text||'').replace(/\s+/g,' ').trim(),ks=t.split(' ').map(keyOf).filter(Boolean);c.re={t:t,c:r.data.confidence||0,keys:ks};
+                if(ks.length&&(!c.keys.length||c.re.c>=c.conf)){c.text=t;c.conf=c.re.c;c.keys=ks;c.toks=t.split(' ')}else if(!c.keys.length&&closetOf(t)){c.text=t;c.conf=c.re.c}})})});return chain}).then(function(){
+            sh.cells.forEach(function(c){if(!c.text)return;var k=cl[c.ci];
+              // a cell that reads as two rooms ("217 218"): split its letters at the widest gaps along the line
+              if(c.keys.length>=2&&k.cs&&k.cs.length>=c.keys.length){var r=k.ang*Math.PI/180,cs=k.cs.slice().sort(function(p,q){return (p.cx*Math.cos(r)+p.cy*Math.sin(r))-(q.cx*Math.cos(r)+q.cy*Math.sin(r))}),
+                  gaps=[];for(var i=1;i<cs.length;i++)gaps.push({i:i,g:Math.hypot(cs[i].cx-cs[i-1].cx,cs[i].cy-cs[i-1].cy)});var cut=gaps.sort(function(p,q){return q.g-p.g}).slice(0,c.keys.length-1).map(function(x){return x.i}).sort(function(p,q){return p-q}),from=0;
+                cut.concat([cs.length]).forEach(function(to,ti){var part=cs.slice(from,to);from=to;if(!part.length)return;var x0=1e9,y0=1e9,x1=-1,y1=-1,pxs=[];part.forEach(function(p){x0=Math.min(x0,p.x0);y0=Math.min(y0,p.y0);x1=Math.max(x1,p.x1);y1=Math.max(y1,p.y1);pxs=pxs.concat(p.px)});
+                  phrases.push({t:c.keys[ti],c:c.conf,b:{x0:x0,y0:y0,x1:x1,y1:y1},s:k.s,px:pxs,cl:1,ci:c.ci})});return}
+              phrases.push({t:c.text,c:c.conf,b:{x0:k.x0,y0:k.y0,x1:k.x1,y1:k.y1},s:k.s,px:k.px,cl:1,ci:c.ci})})})}).then(function(){
+          pass=1;return wk.setParameters({tessedit_pageseg_mode:'11'})}).then(function(){return wk.recognize(P.gray,{},{blocks:true})}).then(function(r){
+          tessWords(r).forEach(function(ws){for(var j=0;j<ws.length;j++){var wd=ws[j],t=(wd.t||'').trim(),bb=wd.b,c=wd.c;if(!t||!bb)continue;
+            if(/^(rm|room)\.?$/i.test(t)&&ws[j+1]){var nx=ws[j+1];t=nx.t;bb={x0:Math.min(bb.x0,nx.b.x0),y0:Math.min(bb.y0,nx.b.y0),x1:Math.max(bb.x1,nx.b.x1),y1:Math.max(bb.y1,nx.b.y1)};c=Math.min(c,nx.c);j++}
+            phrases.push({t:t,c:c,b:bb,s:bb.y1-bb.y0})}});
+          wk.terminate();
+          // big solid coloured areas: highlighted closets
+          var blobs=[],lab=new Int32Array(n),stk=[],id=0,md=Math.max(w,h),inWord=new Uint8Array(n);phrases.forEach(function(ph){if(ph.cl&&ph.px&&ph.c>=40&&ph.t.replace(/[^a-z0-9]/gi,'').length>=2)ph.px.forEach(function(j){inWord[j]=1})});
+          for(i=0;i<n;i++){if(!colBin[i]||lab[i])continue;var word=inWord[i];id++;lab[i]=id;stk.push(i);var cnt=0,x0=w,y0=h,x1=0,y1=0;
+            while(stk.length){var q=stk.pop(),qx=q%w,qy=(q-qx)/w;cnt++;if(qx<x0)x0=qx;if(qx>x1)x1=qx;if(qy<y0)y0=qy;if(qy>y1)y1=qy;[qx>0?q-1:-1,qx<w-1?q+1:-1,q-w,q+w].forEach(function(nb){if(nb>=0&&nb<n&&colBin[nb]&&!lab[nb]){lab[nb]=id;stk.push(nb)}})}
+            var bw=x1-x0+1,bh=y1-y0+1;if(!word&&cnt>(md*0.005)*(md*0.005)&&cnt/(bw*bh)>0.45&&Math.min(bw,bh)>=0.4*Math.max(bw,bh))blobs.push({cx:(x0+x1)/2,cy:(y0+y1)/2,x0:x0,y0:y0,x1:x1,y1:y1})}
+          var hits={},roomish=[],other=[],cpos={},claims={},unsure=[],pageHits={};
+          function phraseKey(t){var r=null,ex=false;[t,ocrFix(t)].concat(t.split(/\s+/)).some(function(x,ci){var kk=roomNorm(x);if(kk&&keys[kk]){r=kk;ex=ci===0||ci>=2;return true}});return {k:r,ex:ex}}
+          function mk(ph,guess){return {k:ph.k,b:ph.b,px:ph.px,g:guess?ph.t:null}}
+          function asCloset(ph){var cid=closetOf(ph.t);if(!cid||ph.c<30)return false;var bx=(ph.b.x0+ph.b.x1)/2,by=(ph.b.y0+ph.b.y1)/2,bst=null,bd=md*0.15;
+            blobs.forEach(function(bl){var d=Math.hypot(Math.max(bl.x0-bx,0,bx-bl.x1),Math.max(bl.y0-by,0,by-bl.y1));if(d<bd){bd=d;bst=bl}});if(bst&&!cpos[cid])cpos[cid]={x:bst.cx,y:bst.cy};return true}
+          phrases.forEach(function(ph){if(!ph.t)return;var r=phraseKey(ph.t);
+            if(ph.cl){if(r.k&&(ph.c>=30||(r.ex&&r.k.length>=2))){ph.k=r.k;(claims[r.k]=claims[r.k]||[]).push(ph);return}
+              if(asCloset(ph))return;unsure.push(ph)}
+            else{if(r.k&&ph.c>=55){if(!pageHits[r.k]||ph.c>pageHits[r.k].c){ph.k=r.k;pageHits[r.k]=ph}return}if(asCloset(ph))return}
+            if(roomishText(ocrFix(ph.t))&&ph.c>=45)roomish.push(ph.b);else if(ph.c>=60&&ph.t.length>1)other.push(ph.b)});
+          // a room read in exactly one place is settled
+          Object.keys(claims).forEach(function(k){var L=[],ids={};claims[k].forEach(function(ph){if(!ids[ph.ci]){ids[ph.ci]=1;L.push(ph)}});if(L.length===1)hits[k]=mk(L[0]);else L.forEach(function(ph){ph.clash=k;unsure.push(ph)})});
+          // unclear readings: try the look-alike digits (5/8, 3/8, 1/7…) and let the neighbouring room numbers decide (153 sits by 152 and 154)
+          var LOOK={'0':'86','1':'7','2':'7','3':'85','5':'836','6':'850','7':'12','8':'35609','9':'8'};
+          function variants(t){var out={};[t,ocrFix(t)].forEach(function(b0){var b1=roomNorm(b0);out[b1]=1;for(var i=0;i<b1.length;i++){var alt=LOOK[b1[i]]||'';for(var j=0;j<alt.length;j++)out[b1.slice(0,i)+alt[j]+b1.slice(i+1)]=1}});return Object.keys(out)}
+          function nbDist(k,ph){var m=/^(\D*)(\d+)(\D*)$/.exec(k);if(!m)return 1e9;var n0=+m[2],cx=(ph.b.x0+ph.b.x1)/2,cy=(ph.b.y0+ph.b.y1)/2,ds=[];
+            Object.keys(hits).forEach(function(h2){var q=/^(\D*)(\d+)(\D*)$/.exec(h2);if(!q||q[1]!==m[1]||h2===k)return;var dn=Math.abs(+q[2]-n0);if(dn===0||dn>3)return;var bb=hits[h2].b;ds.push(Math.hypot((bb.x0+bb.x1)/2-cx,(bb.y0+bb.y1)/2-cy))});
+            if(!ds.length)return 1e9;ds.sort(function(p,q){return p-q});return ds.length>1?(ds[0]+ds[1])/2:ds[0]}
+          var pairs=[];unsure.forEach(function(ph){if(!/\d/.test(ph.t))return;var ks=[];if(ph.clash)ks.push(ph.clash);variants(ph.clash||ph.t).forEach(function(k){if(keys[k]&&!hits[k]&&ks.indexOf(k)<0)ks.push(k)});
+            ks.forEach(function(k){var d=nbDist(k,ph),exact=ph.clash===k;if(d<md*(exact?0.3:0.12))pairs.push({ph:ph,k:k,d:d,guess:!exact})})});
+          pairs.sort(function(p,q){return p.d-q.d});var usedCi={};
+          pairs.forEach(function(pr){if(hits[pr.k]||usedCi[pr.ph.ci])return;usedCi[pr.ph.ci]=1;hits[pr.k]=mk({k:pr.k,b:pr.ph.b,px:pr.ph.px,t:pr.ph.t},pr.guess)});
+          // the whole-page pass only fills gaps
+          Object.keys(pageHits).forEach(function(k){if(!hits[k])hits[k]=mk(pageHits[k])});
+          return {hits:hits,roomish:roomish,other:other,closets:cpos}})})})}
+// the cleaned drawing: dark background, light lines (coloured ink keeps its colour), thin lines and specks dropped, room numbers that became pins taken out
 function imgClean(P,opt,ocr){var w=P.w,h=P.h,n=w*h,ink=P.ink,t=opt.t,i,M=new Uint8Array(n),Bn=new Uint8Array(n);for(i=0;i<n;i++)if(ink[i]>t)Bn[i]=M[i]=1;
   var res=Math.max(w,h)/2600,k=[0,1,1.6,2.4,3.4,4.6][opt.thin||0]*Math.max(1,res*1.4);
-  if(k>0){var Din=chamfer(Bn,w,h,0),core=new Uint8Array(n);for(i=0;i<n;i++)if(Din[i]>k)core[i]=1;var Dc=chamfer(core,w,h,1);for(i=0;i<n;i++)M[i]=Bn[i]&&Dc[i]<=k+1.5?1:0}
+  if(k>0){var Din=chamfer(Bn,w,h,0),core=new Uint8Array(n);for(i=0;i<n;i++)if(Din[i]>k)core[i]=1;var Dc=chamfer(core,w,h,1);for(i=0;i<n;i++)M[i]=Bn[i]&&(Dc[i]<=k+1.5||P.col[i])?1:0}
   var minA=[0,6,16,40,110,280][opt.specks||0]*Math.max(1,res*res);
   if(minA>0){var lab=new Int32Array(n),stk=[],id=0;for(i=0;i<n;i++){if(!M[i]||lab[i])continue;id++;var comp=[i];lab[i]=id;stk.push(i);
       while(stk.length){var q=stk.pop(),qx=q%w;[qx>0?q-1:-1,qx<w-1?q+1:-1,q-w,q+w].forEach(function(nb){if(nb>=0&&nb<n&&M[nb]&&!lab[nb]){lab[nb]=id;stk.push(nb);comp.push(nb)}})}
       if(comp.length<minA)comp.forEach(function(q){M[q]=0})}}
   function box(b,val,pad){for(var y=Math.max(0,b.y0-pad);y<Math.min(h,b.y1+pad);y++)for(var x=Math.max(0,b.x0-pad);x<Math.min(w,b.x1+pad);x++){var j=y*w+x;M[j]=val===2?Bn[j]:val}}
-  if(ocr){ocr.roomish.forEach(function(b){box(b,2,2)});if(opt.words)ocr.other.forEach(function(b){box(b,0,2)});else ocr.other.forEach(function(b){box(b,2,2)});Object.keys(ocr.hits).forEach(function(kk){box(ocr.hits[kk].b,0,3)})}
-  var x0=0,y0=0,x1=w-1,y1=h-1;
-  if(opt.crop){x0=w;y0=h;x1=0;y1=0;for(var yy=0;yy<h;yy++)for(var xx=0;xx<w;xx++)if(M[yy*w+xx]){if(xx<x0)x0=xx;if(xx>x1)x1=xx;if(yy<y0)y0=yy;if(yy>y1)y1=yy}
+  if(ocr){ocr.roomish.forEach(function(b){box(b,2,2)});ocr.other.forEach(function(b){box(b,opt.words?0:2,2)});
+    Object.keys(ocr.hits).forEach(function(kk){var hh=ocr.hits[kk];if(hh.px)hh.px.forEach(function(j){var jx=j%w;M[j]=0;if(jx>0)M[j-1]=0;if(jx<w-1)M[j+1]=0;if(j>=w)M[j-w]=0;if(j+w<n)M[j+w]=0});else box(hh.b,0,3)})}
+  var x0=0,y0=0,x1=w-1,y1=h-1,yy,xx;
+  if(opt.crop){x0=w;y0=h;x1=0;y1=0;for(yy=0;yy<h;yy++)for(xx=0;xx<w;xx++)if(M[yy*w+xx]){if(xx<x0)x0=xx;if(xx>x1)x1=xx;if(yy<y0)y0=yy;if(yy>y1)y1=yy}
     if(x1<x0){x0=0;y0=0;x1=w-1;y1=h-1}var pd=Math.round(Math.max(x1-x0,y1-y0)*0.03);x0=Math.max(0,x0-pd);y0=Math.max(0,y0-pd);x1=Math.min(w-1,x1+pd);y1=Math.min(h-1,y1+pd)}
-  var cw=x1-x0+1,ch=y1-y0+1,cv=document.createElement('canvas');cv.width=cw;cv.height=ch;var cx=cv.getContext('2d'),od=cx.createImageData(cw,ch),o=od.data;
-  for(yy=0;yy<ch;yy++)for(xx=0;xx<cw;xx++){var X=xx+x0,Y=yy+y0,sm=0,c9=0;for(var dy=-1;dy<=1;dy++)for(var dx=-1;dx<=1;dx++){var ax=X+dx,ay=Y+dy;if(ax>=0&&ay>=0&&ax<w&&ay<h){sm+=M[ay*w+ax];c9++}}
-    var al=sm/c9,j=(yy*cw+xx)*4;o[j]=15+(211-15)*al;o[j+1]=24+(221-24)*al;o[j+2]=33+(232-33)*al;o[j+3]=255}
+  var cw=x1-x0+1,ch=y1-y0+1,cv=document.createElement('canvas');cv.width=cw;cv.height=ch;var cx=cv.getContext('2d'),od=cx.createImageData(cw,ch),o=od.data,rgb=P.rgb,col=P.col;
+  for(yy=0;yy<ch;yy++)for(xx=0;xx<cw;xx++){var X=xx+x0,Y=yy+y0,cnt=0,c9=0,R=0,Gg=0,Bb=0;for(var dy=-1;dy<=1;dy++)for(var dx=-1;dx<=1;dx++){var ax=X+dx,ay=Y+dy;if(ax<0||ay<0||ax>=w||ay>=h)continue;c9++;var j=ay*w+ax;
+      if(M[j]){cnt++;if(col[j]){R+=Math.min(255,rgb[j*3]*1.15+20);Gg+=Math.min(255,rgb[j*3+1]*1.15+20);Bb+=Math.min(255,rgb[j*3+2]*1.15+20)}else{R+=211;Gg+=221;Bb+=232}}}
+    var al=cnt/c9,oi=(yy*cw+xx)*4;if(cnt){R/=cnt;Gg/=cnt;Bb/=cnt}o[oi]=15+(R-15)*al;o[oi+1]=24+(Gg-24)*al;o[oi+2]=33+(Bb-33)*al;o[oi+3]=255}
   cx.putImageData(od,0,0);
-  var pins=ocr?Object.keys(ocr.hits).map(function(kk){var b=ocr.hits[kk].b;return {key:kk,x:+((((b.x0+b.x1)/2)-x0)/cw).toFixed(5),y:+((((b.y0+b.y1)/2)-y0)/ch).toFixed(5),c:1}}):[];
-  return {canvas:cv,w:cw,h:ch,pins:pins}}
-function imgImport(file,fp){var groups=roomModel().list.filter(function(g){return g.bd.id===ui.fpB}),byKey={};groups.forEach(function(g){byKey[roomNorm(g.room)]=g});
+  function rel(px,py){return {x:+((px-x0)/cw).toFixed(5),y:+((py-y0)/ch).toFixed(5)}}
+  var pins=ocr?Object.keys(ocr.hits).map(function(kk){var hh=ocr.hits[kk],b=hh.b,q=rel((b.x0+b.x1)/2,(b.y0+b.y1)/2),p={key:kk,x:q.x,y:q.y,c:1};if(hh.g)p.g=hh.g;return p}):[];
+  var closets=ocr?Object.keys(ocr.closets).map(function(id){var q=rel(ocr.closets[id].x,ocr.closets[id].y);return {id:id,x:q.x,y:q.y}}):[];
+  return {canvas:cv,w:cw,h:ch,pins:pins,closets:closets}}
+function imgImport(file,fp){var groups=roomModel().list.filter(function(g){return g.bd.id===ui.fpB}),byKey={},cls=fpClosets(ui.fpB);groups.forEach(function(g){byKey[roomNorm(g.room)]=g});
   var url=URL.createObjectURL(file),img=new Image();toast('Opening the picture…');
   img.onerror=function(){URL.revokeObjectURL(url);toast('Could not open that picture.',1)};
   img.onload=function(){var P;try{P=imgPrep(img)}catch(e){URL.revokeObjectURL(url);return toast('Could not read that picture: '+e.message,1)}
-    var opt={t:P.otsu,thin:1,specks:3,crop:true,words:false},ocr=null,ocrState='reading',cur=null,nm=fp?'':(S.floorplans.filter(function(f){return f.bld===ui.fpB}).length?'Floor '+(S.floorplans.filter(function(f){return f.bld===ui.fpB}).length+1):'Floor 1');
-    var o=ovl('pdfov','<h2 style="margin:0 0 4px">'+(fp?'New picture for “'+esc(fp.name)+'”':'New floor plan from a picture')+'</h2><p class="muted" style="margin:0 0 10px">Closet Mapper evened out the lighting and redrew the lines. Slide until only the walls are left; the room numbers are being read so your rooms can be pinned for you.</p>'+
+    var res=Math.max(P.w,P.h)/2600,opt={t:P.otsu,thin:P.stroke>4.5*Math.max(1,res*1.4)?1:0,specks:3,crop:true,words:false},ocr=null,ocrState='reading',cur=null,nm=fp?'':(S.floorplans.filter(function(f){return f.bld===ui.fpB}).length?'Floor '+(S.floorplans.filter(function(f){return f.bld===ui.fpB}).length+1):'Floor 1');
+    var o=ovl('pdfov','<h2 style="margin:0 0 4px">'+(fp?'New picture for “'+esc(fp.name)+'”':'New floor plan from a picture')+'</h2><p class="muted" style="margin:0 0 10px">Closet Mapper evened out the lighting and redrew the lines. Slide until only the walls are left; the room numbers and closet labels are being read so your rooms and closets can be placed for you.</p>'+
       '<div class="pdfimp"><div class="pdfprev" id="ipPrev"></div><div class="pdfctl">'+
       '<label>Line darkness<input type="range" id="ipT" min="5" max="85" value="'+Math.round(opt.t*100)+'"></label><div class="muted" style="font-size:12px">Lower picks up faint lines; higher drops smudges and shadows.</div>'+
       '<label>Hide thin lines (furniture, hatching)<input type="range" id="ipW" min="0" max="5" value="'+opt.thin+'"></label>'+
@@ -4164,20 +4263,22 @@ function imgImport(file,fp){var groups=roomModel().list.filter(function(g){retur
     function close(){gone=true;URL.revokeObjectURL(url);closeOvl('pdfov')}
     function stat(){var e=el('ipStat');if(!e)return;if(ocrState==='reading')e.innerHTML='<span class="muted">Reading room numbers… '+(stat.p?Math.round(stat.p*100)+'%':'')+'</span>';
       else if(ocrState==='failed')e.innerHTML='<span class="muted">Couldn’t read the room numbers ('+esc(stat.err||'')+'). You can pin rooms by hand.</span>';
-      else{var f=Object.keys(ocr.hits).length,miss=groups.filter(function(g){return !ocr.hits[roomNorm(g.room)]}).map(function(g){return g.room});
-        e.innerHTML='<b>'+f+' of '+groups.length+'</b> of your rooms found by their number.'+(miss.length?'<div class="muted" style="margin-top:4px">Not found: '+esc(miss.slice(0,25).join(', '))+(miss.length>25?' …':'')+' — pin those by hand. Pins it places can be dragged if one lands in the wrong spot.</div>':'')}}
-    var tm=null;function redo(){clearTimeout(tm);tm=setTimeout(function(){if(gone)return;opt.t=+el('ipT').value/100;opt.thin=+el('ipW').value;opt.specks=+el('ipS').value;opt.crop=el('ipC').checked;opt.words=el('ipX').checked;
-      cur=imgClean(P,opt,ocr);var pv=el('ipPrev');pv.innerHTML='';cur.canvas.style.width='100%';cur.canvas.style.display='block';pv.appendChild(cur.canvas)},80)}
+      else{var f=Object.keys(ocr.hits).length,miss=groups.filter(function(g){return !ocr.hits[roomNorm(g.room)]}).map(function(g){return g.room}),cf=Object.keys(ocr.closets).length;
+        var gs=Object.keys(ocr.hits).filter(function(k){return ocr.hits[k].g}).length;
+        e.innerHTML='<b>'+f+' of '+groups.length+'</b> of your rooms found by their number'+(gs?' ('+gs+' best guess'+(gs===1?'':'es')+', dashed on the plan — check '+(gs===1?'it':'them')+')':'')+(cf?', and <b>'+cf+'</b> closet'+(cf===1?'':'s')+' by their label':'')+'.'+(miss.length?'<div class="muted" style="margin-top:4px">Not found: '+esc(miss.slice(0,40).join(', '))+(miss.length>40?' …':'')+' — pin those by hand. Pins it places can be dragged if one lands in the wrong spot.</div>':'')}}
+    var tm=null;function vals(){opt.t=+el('ipT').value/100;opt.thin=+el('ipW').value;opt.specks=+el('ipS').value;opt.crop=el('ipC').checked;opt.words=el('ipX').checked}
+    function redo(){clearTimeout(tm);tm=setTimeout(function(){if(gone)return;vals();cur=imgClean(P,opt,ocr);var pv=el('ipPrev');pv.innerHTML='';cur.canvas.style.width='100%';cur.canvas.style.display='block';pv.appendChild(cur.canvas)},80)}
     ['ipT','ipW','ipS'].forEach(function(id){el(id).oninput=redo});['ipC','ipX'].forEach(function(id){el(id).onchange=redo});redo();stat();
-    ocrWords(P.gray,function(pr){stat.p=pr;stat()}).then(function(lines){if(gone)return;ocr=ocrMatch(lines,groups);ocrState='done';stat();redo()}).catch(function(e){if(gone)return;ocrState='failed';stat.err=e&&e.message||String(e);stat()});
+    readPlanText(P,groups,cls,function(pr){stat.p=pr;stat()}).then(function(r){if(gone)return;ocr=r;ocrState='done';stat();redo()}).catch(function(e){if(gone)return;ocrState='failed';stat.err=e&&e.message||String(e);stat()});
     el('ipCancel').onclick=close;
     function whenRead(btn,go){if(ocrState!=='reading')return go();btn.disabled=true;btn.textContent='Waiting for room numbers…';var iv=setInterval(function(){if(gone)return clearInterval(iv);if(ocrState!=='reading'){clearInterval(iv);go()}},300)}
-    el('ipGo').onclick=function(){var b=el('ipGo'),name=el('ipN')?el('ipN').value:null,ol=el('ipO').checked;whenRead(b,function(){clearTimeout(tm);opt.t=+el('ipT').value/100;opt.thin=+el('ipW').value;opt.specks=+el('ipS').value;opt.crop=el('ipC').checked;opt.words=el('ipX').checked;
+    el('ipGo').onclick=function(){var b=el('ipGo'),name=el('ipN')?el('ipN').value:null,ol=el('ipO').checked;whenRead(b,function(){clearTimeout(tm);vals();
       var r=imgClean(P,opt,ocr),d=r.canvas.toDataURL('image/png');if(d.length>5e6)d=r.canvas.toDataURL('image/jpeg',0.92);close();
-      pdfApply(fp,d,r.w,r.h,r.pins.map(function(p){p.room=byKey[p.key].room;return p}),name,ol,'clean')})};
+      pdfApply(fp,d,r.w,r.h,r.pins.map(function(p){p.room=byKey[p.key].room;return p}),name,ol,'clean',r.closets)})};
     el('ipOrig').onclick=function(){var b=el('ipOrig'),name=el('ipN')?el('ipN').value:null,ol=el('ipO').checked;whenRead(b,function(){
-      var pins=ocr?Object.keys(ocr.hits).map(function(kk){var bb=ocr.hits[kk].b;return {key:kk,room:byKey[kk].room,x:+(((bb.x0+bb.x1)/2)/P.w).toFixed(5),y:+(((bb.y0+bb.y1)/2)/P.h).toFixed(5),c:1}}):[];
-      readImage(file,2600).then(function(im){close();pdfApply(fp,im.data,im.w,im.h,pins,name,ol&&pins.length>0,'')}).catch(function(e){toast(e.message,1)})})}};
+      var pins=ocr?Object.keys(ocr.hits).map(function(kk){var bb=ocr.hits[kk].b,p={key:kk,room:byKey[kk].room,x:+(((bb.x0+bb.x1)/2)/P.w).toFixed(5),y:+(((bb.y0+bb.y1)/2)/P.h).toFixed(5),c:1};if(ocr.hits[kk].g)p.g=ocr.hits[kk].g;return p}):[],
+        cps=ocr?Object.keys(ocr.closets).map(function(id){return {id:id,x:+(ocr.closets[id].x/P.w).toFixed(5),y:+(ocr.closets[id].y/P.h).toFixed(5)}}):[];
+      readImage(file,2600).then(function(im){close();pdfApply(fp,im.data,im.w,im.h,pins,name,ol&&pins.length>0,'',cps)}).catch(function(e){toast(e.message,1)})})}};
   img.src=url}
 // ---- room outlines: fill outward from each room's pin until the walls stop it; door gaps are bridged a little at a time
 var MASKC={};
@@ -4314,7 +4415,7 @@ function renderFloor(){var m=el('main');if(!Array.isArray(S.floorplans))S.floorp
       '<g id="fpLinesG"></g>'+(drawing?'<polyline id="fpCur" class="hcur" points=""/><path id="fpPrev" class="hprev" d=""/>':'')+'</svg>'+
     (hedit?fp.halls.map(function(hl,i){return hl.pts.map(function(o,j){return '<div class="hv" data-h="'+i+'" data-i="'+j+'" style="left:'+(o.x*100)+'%;top:'+(o.y*100)+'%" title="Drag to move this corner. Right-click to remove it."></div>'}).join('')}).join(''):'')+
     fp.pins.map(function(p){var g=gk[p.key],sv=g?servedBy(g):[],dim=focus&&!sv.some(function(x){return x.id===focus}),main=sv[0]?col[sv[0].id]:null;
-      return '<div class="pin'+(g?'':' lost')+(p.c||(fp.shapes&&fp.shapes[p.key])?' inroom':'')+(ui.fpSel===p.key?' sel':'')+(dim?' dim':'')+'" data-pin="'+esc(p.key)+'" style="left:'+(p.x*100)+'%;top:'+(p.y*100)+'%" title="'+esc(g?(g.room+' — served from '+sv.map(function(x){return closetName(byId(S.locations,x.id))+' ('+x.n+')'}).join(', ')):p.room)+'">'+
+      return '<div class="pin'+(g?'':' lost')+(p.c||(fp.shapes&&fp.shapes[p.key])?' inroom':'')+(p.g?' guess':'')+(ui.fpSel===p.key?' sel':'')+(dim?' dim':'')+'" data-pin="'+esc(p.key)+'" style="left:'+(p.x*100)+'%;top:'+(p.y*100)+'%" title="'+esc((p.g?'Best guess — the plan read “'+p.g+'”. Check it is in the right room, then confirm it or drag it. ':'')+(g?(g.room+' — served from '+sv.map(function(x){return closetName(byId(S.locations,x.id))+' ('+x.n+')'}).join(', ')):p.room))+'">'+
         '<span'+(main?' style="background:'+main+';color:'+inkFor(main)+'"':'')+'>'+(sv.length>1?'<i class="pdot" style="background:'+pinFill(sv,col)+'"></i>':'')+esc(g?g.room:p.room)+'</span></div>'}).join('')+
     fp.closets.filter(function(c){return byId(S.locations,c.id)}).map(function(c){var L=byId(S.locations,c.id),dim=focus&&focus!==c.id;
       return '<div class="cpin'+(dim?' dim':'')+(ui.fpSelC===c.id?' sel':'')+'" data-cpin="'+c.id+'" style="left:'+(c.x*100)+'%;top:'+(c.y*100)+'%;--cc:'+col[c.id]+'" title="'+esc(closetName(L))+' — drag to move"><span style="background:'+col[c.id]+';color:'+inkFor(col[c.id])+'">▣ '+esc(closetName(L))+'</span></div>'}).join('')+'</div></div></div>';
@@ -4336,6 +4437,7 @@ function renderFloor(){var m=el('main');if(!Array.isArray(S.floorplans))S.floorp
     '<div class="sideHead" style="padding:10px 0 4px">Rooms</div>'+
     (groups.length?groups.map(function(g){var k=roomNorm(g.room),pl=placed[k],sv=servedBy(g),dim=focus&&!sv.some(function(x){return x.id===focus});return '<div class="fprow'+(pl?' done':'')+(placing&&placing.key===k?' on':'')+(dim?' dim':'')+'" data-room="'+esc(k)+'"><i class="sw round" style="background:'+pinFill(sv,col)+'"></i><b>'+esc(g.room)+'</b><span class="muted mono" style="margin-left:auto;font-size:11px">'+(pl?'':'not pinned · ')+g.drops.length+'</span></div>'}).join('')
       :'<p class="muted">No rooms in this building yet. Set rooms on ports first (Rooms tab ▸ Set rooms…).</p>')+
+    (function(){var gs=fp.pins.filter(function(p){return p.g}).length;return gs?'<p style="font-size:12px;margin-top:10px;color:#fbbf24">'+gs+' pin'+(gs===1?' is a best guess':'s are best guesses')+' (dashed) — click '+(gs===1?'it':'each')+' to check.</p>':''})()+
     '<p class="muted" style="font-size:12px;margin-top:10px">'+Object.keys(placed).filter(function(k){return gk[k]}).length+' of '+groups.length+' rooms pinned · '+Object.keys(cpos).length+' of '+cls.length+' closets placed</p></aside></div>';
   m.innerHTML=h;bindFp();
   var C=el('fpC'),V=el('fpV');
@@ -4397,7 +4499,7 @@ function renderFloor(){var m=el('main');if(!Array.isArray(S.floorplans))S.floorp
   function dragger(pe,getP,onClick){var drag=null;
     pe.onpointerdown=function(ev){ev.stopPropagation();drag={x:ev.clientX,y:ev.clientY,moved:false};pe.setPointerCapture(ev.pointerId)};
     pe.onpointermove=function(ev){if(!drag)return;if(Math.abs(ev.clientX-drag.x)+Math.abs(ev.clientY-drag.y)>4)drag.moved=true;if(!drag.moved)return;var q=rel(ev);pe.style.left=q.x*100+'%';pe.style.top=q.y*100+'%'};
-    pe.onpointerup=function(ev){if(!drag)return;var d=drag;drag=null;var p=getP();if(d.moved){var q=rel(ev);p.x=q.x;p.y=q.y;save();renderFloor();
+    pe.onpointerup=function(ev){if(!drag)return;var d=drag;drag=null;var p=getP();if(d.moved){var q=rel(ev);p.x=q.x;p.y=q.y;delete p.g;save();renderFloor();
       if(p.key&&fp.shapes&&fp.shapes[p.key])fpOutline(fp,[p.key]).then(function(){save();renderFloor()}).catch(function(){})}else onClick()}}
   m.querySelectorAll('.pin').forEach(function(pe){var k=pe.getAttribute('data-pin');dragger(pe,function(){return fp.pins.filter(function(x){return x.key===k})[0]},function(){ui.fpSelC=null;ui.fpSel=ui.fpSel===k?null:k;renderFloor()})});
   m.querySelectorAll('.cpin').forEach(function(pe){var id=pe.getAttribute('data-cpin');dragger(pe,function(){return fp.closets.filter(function(x){return x.id===id})[0]},function(){ui.fpSel=null;ui.fpSelC=ui.fpSelC===id?null:id;renderFloor()})});
@@ -4415,10 +4517,12 @@ function pinPop(fp,p,groups){var C=el('fpC'),g=groups.filter(function(x){return 
   pop.style.left=(p.x*100)+'%';pop.style.top=(p.y*100)+'%';if(p.x<0.25)pop.style.transform='translate(-12px,10px)';else if(p.x>0.75)pop.style.transform='translate(calc(-100% + 12px),10px)';
   var col=fpColor(fp.bld),sv=g?servedBy(g):[];
   pop.innerHTML='<b>'+esc(g?g.room:p.room)+'</b>'+(sv.length?'<div style="margin:4px 0;display:flex;flex-wrap:wrap;gap:4px">'+sv.map(function(x){var cc=col[x.id]||'#9ca3af';return '<span class="stc" style="background:'+cc+';color:'+inkFor(cc)+';border-color:'+cc+'">'+esc(closetName(byId(S.locations,x.id)))+' · '+x.n+'</span>'}).join('')+'</div>':'')+(g?'<ul>'+g.drops.map(function(e){return '<li><span class="mono">'+esc(dropName(e.label,g.room)||'—')+'</span> <span class="muted mono">'+esc(endOf(e))+'</span></li>'}).join('')+g.things.map(function(e){return '<li>'+esc(e.label)+' <span class="muted">'+esc(thingName(e.color))+'</span></li>'}).join('')+'</ul>':'<p class="muted">This room no longer has any ports.</p>')+
-    '<div class="row">'+(g?'<button class="pri" id="ppOpen">Open room</button>':'')+'<button id="ppDel">Remove pin</button></div>';
+    (p.g?'<p class="muted" style="margin:6px 0;font-size:12px">Best guess — the plan read “'+esc(p.g)+'”. Is this the right room?</p>':'')+
+    '<div class="row">'+(p.g?'<button class="pri" id="ppOk">Yes, it’s right</button>':'')+(g?'<button'+(p.g?'':' class="pri"')+' id="ppOpen">Open room</button>':'')+'<button id="ppDel">Remove pin</button></div>';
   pop.onclick=function(e){e.stopPropagation()};C.appendChild(pop);
   var bo=pop.querySelector('#ppOpen'),bd=pop.querySelector('#ppDel');
   if(bo)bo.onclick=function(){ui.view='rooms';ui.rmode='cards';ui.room=g.key;ui.roomBack=null;ui.fpSel=null;render();window.scrollTo(0,0)};
+  var bk=pop.querySelector('#ppOk');if(bk)bk.onclick=function(){delete p.g;ui.fpSel=null;commit()};
   bd.onclick=function(){fp.pins=fp.pins.filter(function(x){return x.key!==p.key});if(fp.shapes)delete fp.shapes[p.key];ui.fpSel=null;commit();toast('Pin removed.')}}
 function bindFp(){
   if(el('fpB'))el('fpB').onchange=function(){ui.fpB=el('fpB').value;ui.fp=null;ui.fpPlace=null;ui.fpSel=null;renderFloor()};
