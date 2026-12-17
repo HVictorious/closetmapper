@@ -368,6 +368,13 @@ table.rpt .n{text-align:right;font-family:var(--mono)}table.rpt tr.tot td{font-w
 .pzdrop.isnew i{background-image:repeating-linear-gradient(45deg,rgba(255,255,255,.75) 0 2px,transparent 2px 5px)!important}.pzdrop .nrtag{color:var(--accent);font-size:10px;letter-spacing:.06em}
 .pzdrop .nred{margin-left:4px;padding:0 6px;min-height:0;line-height:18px}
 .nrsw{display:inline-block;width:12px;height:12px;border-radius:2px;vertical-align:-2px;border:1px dashed #fff;background:#3b82f6 repeating-linear-gradient(45deg,rgba(255,255,255,.75) 0 2px,transparent 2px 5px)}
+.fplines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;border-radius:6px}
+.pin span{display:inline-flex;align-items:center;gap:4px}.pin .pdot{display:inline-block;width:11px;height:11px;border-radius:50%;border:1.5px solid #fff;flex:none}
+.pin.dim,.cpin.dim{opacity:.25}.pin.sel span,.cpin.sel span{outline:2px solid #fff;outline-offset:1px}
+.cpin{position:absolute;transform:translate(-50%,-50%);cursor:grab;touch-action:none;z-index:2}
+.cpin span{display:block;font:700 12px var(--sans);padding:4px 8px;border-radius:4px;border:2px solid #fff;box-shadow:0 3px 10px rgba(0,0,0,.5);white-space:nowrap}
+.fprow .sw{display:inline-block;width:12px;height:12px;border-radius:3px;flex:none}.fprow .sw.round{border-radius:50%}.fprow.dim{opacity:.4}
+.fprow.foc{background:var(--raise);outline:1px solid var(--line2)}.fpcl .ib{margin-left:4px;padding:0 6px;min-height:0;line-height:20px;font-size:12px}
 </style></head><body>
 <div id="shell">
 <aside id="side" aria-label="Sites, closets and racks"></aside>
@@ -425,7 +432,7 @@ function kindRow(k){for(var i=0;i<DEVICE_KINDS.length;i++)if(DEVICE_KINDS[i][0]=
 function kindOpts(){return DEVICE_KINDS.map(function(k){return [k[0],k[1]]})}
 function portsTxt(d){return (d.portCount?d.portCount+(d.kind==='pdu'||d.kind==='ups'?' outlets':sfpMain(d)?' SFP+ ports':' ports'):(d.kind==='pdu'||d.kind==='ups'?'no outlets':'no ports'))+(d.sfp?' + '+d.sfp+' SFP+':'')}
 function deviceColor(d){return d.color||DEV_FALLBACK[d.kind]||'#2563eb'}
-var APP_VERSION='4.3.4'; // bump on every revision; the delivered file is named closet-mapper-v<version>.html
+var APP_VERSION='4.4.0'; // bump on every revision; the delivered file is named closet-mapper-v<version>.html
 
 var Q='"'; // double-quote char used when building the cable rows on the Labels tab
 function siteFold(){var c={};(S.sites||[]).forEach(function(st,i){if(i>0)c[st.id]=true});return c}
@@ -3931,6 +3938,15 @@ function buildings(){var o=S.sites.map(function(st){return {id:'s:'+st.id,name:s
   S.locations.filter(function(l){return !l.siteId||!byId(S.sites,l.siteId)}).forEach(function(l){o.push({id:'l:'+l.id,name:l.label||l.name})});return o}
 function curBuilding(){var bs=buildings();if(ui.fpB&&bs.some(function(b){return b.id===ui.fpB}))return ui.fpB;
   var l=byId(S.locations,ui.loc);if(l){var st=siteOf(l);return st?'s:'+st.id:'l:'+l.id}return bs.length?bs[0].id:null}
+// ---- floor plans: rooms coloured by the closet that serves them, closets placed on the plan, and lines between them
+var FP_COLS=['#e11d48','#2563eb','#16a34a','#d97706','#7c3aed','#0891b2','#db2777','#65a30d','#ea580c','#4f46e5','#0d9488','#9333ea'];
+function fpClosets(bid){return S.locations.filter(function(l){return locBuilding(l)===bid}).sort(function(a,b){return natCmp(closetName(a),closetName(b))})}
+function fpColor(bid){var m={};fpClosets(bid).forEach(function(l,i){m[l.id]=FP_COLS[i%FP_COLS.length]});return m}
+// which closets serve a room, busiest first: [{id, n}]
+function servedBy(g){var c={};(g.drops.length?g.drops:g.things).forEach(function(e){var w=portWhere(e.p);if(w.l)c[w.l.id]=(c[w.l.id]||0)+1});
+  return Object.keys(c).map(function(id){return {id:id,n:c[id]}}).sort(function(a,b){return b.n-a.n})}
+function pinFill(sv,col){if(!sv.length)return '#9ca3af';if(sv.length===1)return col[sv[0].id]||'#9ca3af';
+  var tot=sv.reduce(function(t,x){return t+x.n},0),a=0;return 'conic-gradient('+sv.map(function(x){var b=a+x.n/tot*360,r=(col[x.id]||'#9ca3af')+' '+a+'deg '+b+'deg';a=b;return r}).join(',')+')'}
 function renderFloor(){var m=el('main');if(!Array.isArray(S.floorplans))S.floorplans=[];
   var bs=buildings(),bid=curBuilding();ui.fpB=bid;
   var plans=S.floorplans.filter(function(f){return f.bld===bid}),fp=plans.filter(function(f){return f.id===ui.fp})[0]||plans[0]||null;ui.fp=fp?fp.id:null;
@@ -3939,35 +3955,70 @@ function renderFloor(){var m=el('main');if(!Array.isArray(S.floorplans))S.floorp
     plans.map(function(f){return '<button class="chip'+(fp&&f.id===fp.id?' on':'')+'" data-fp="'+f.id+'">'+esc(f.name)+'</button>'}).join('')+
     '<button id="fpAdd">+ Floor plan…</button>'+(fp?'<span style="flex:1"></span><button id="fpRen">Rename</button><button id="fpImg">Replace picture…</button><button class="dng" id="fpDel">Delete</button>':'')+'</div>';
   if(!bs.length){m.innerHTML=h+'<div class="card muted">Add a closet first — floor plans belong to a building (a site).</div>';bindFp();return}
-  if(!fp){m.innerHTML=h+'<div class="card muted">No floor plan for this building yet. Add a picture of a floor (a scan, a PDF screenshot or a phone photo of the fire-exit map), then pin each room on it.</div>';bindFp();return}
+  if(!fp){m.innerHTML=h+'<div class="card muted">No floor plan for this building yet. Add a picture of a floor (a scan, a PDF screenshot or a phone photo of the fire-exit map), then pin each room and closet on it.</div>';bindFp();return}
   if(!PHC[fp.img])ensurePhoto(fp.img,renderFloor);
-  var placed={};fp.pins.forEach(function(p){placed[p.key]=p});
-  var placing=ui.fpPlace||null;
+  if(!Array.isArray(fp.closets))fp.closets=[];
+  var col=fpColor(bid),cls=fpClosets(bid),cpos={};fp.closets.forEach(function(c){if(byId(S.locations,c.id))cpos[c.id]=c});
+  var placed={},gk={};fp.pins.forEach(function(p){placed[p.key]=p});groups.forEach(function(g){gk[roomNorm(g.room)]=g});
+  var placing=ui.fpPlace||null,showLines=ui.fpLines!==false,focus=ui.fpFocus&&col[ui.fpFocus]?ui.fpFocus:null,iw=fp.w||1000,ih=fp.h||700;
+  // lines from each room to each closet that serves it (only closets placed on this plan)
+  var lines='';if(showLines)fp.pins.forEach(function(p){var g=gk[p.key];if(!g)return;servedBy(g).forEach(function(sv){var c=cpos[sv.id];if(!c)return;var dim=focus&&focus!==sv.id;
+    lines+='<line x1="'+(c.x*iw)+'" y1="'+(c.y*ih)+'" x2="'+(p.x*iw)+'" y2="'+(p.y*ih)+'" stroke="'+col[sv.id]+'" stroke-width="'+Math.min(6,1.6+sv.n*0.35)+'" stroke-opacity="'+(dim?0.08:0.75)+'" stroke-linecap="round" vector-effect="non-scaling-stroke"><title>'+esc(closetName(byId(S.locations,sv.id))+' → '+g.room+': '+sv.n+' port'+(sv.n===1?'':'s'))+'</title></line>'})});
   h+='<div class="fpwrap"><div class="fpcanvas'+(placing?' placing':'')+'" id="fpC">'+(PHC[fp.img]?'<img id="fpI" src="'+PHC[fp.img]+'" draggable="false" alt="'+esc(fp.name)+'">':'<div class="phmiss" style="height:300px">Picture not on this device yet — reopen your backup file.</div>')+
-    fp.pins.map(function(p){var g=groups.filter(function(x){return roomNorm(x.room)===p.key})[0];return '<div class="pin'+(g?'':' lost')+(ui.fpSel===p.key?' sel':'')+'" data-pin="'+esc(p.key)+'" style="left:'+(p.x*100)+'%;top:'+(p.y*100)+'%"><span>'+esc(g?g.room:p.room)+'</span></div>'}).join('')+'</div>'+
-    '<aside class="fpside"><div class="muted" style="font-size:12px;margin-bottom:6px">'+(placing?'Click on the plan where <b>'+esc(placing.room)+'</b> is. <a href="#" id="fpCancel">Cancel</a>':'Click a room, then click the plan to pin it. Drag a pin to move it.')+'</div>'+
-    (groups.length?groups.map(function(g){var k=roomNorm(g.room),pl=placed[k];return '<div class="fprow'+(pl?' done':'')+(placing&&placing.key===k?' on':'')+'" data-room="'+esc(k)+'"><span class="led '+(pl?'on':'')+'"></span><b>'+esc(g.room)+'</b><span class="muted mono" style="margin-left:auto;font-size:11px">'+g.drops.length+'</span></div>'}).join('')
+    '<svg class="fplines" viewBox="0 0 '+iw+' '+ih+'" preserveAspectRatio="none">'+lines+'</svg>'+
+    fp.pins.map(function(p){var g=gk[p.key],sv=g?servedBy(g):[],dim=focus&&!sv.some(function(x){return x.id===focus}),main=sv[0]?col[sv[0].id]:null;
+      return '<div class="pin'+(g?'':' lost')+(ui.fpSel===p.key?' sel':'')+(dim?' dim':'')+'" data-pin="'+esc(p.key)+'" style="left:'+(p.x*100)+'%;top:'+(p.y*100)+'%" title="'+esc(g?(g.room+' — served from '+sv.map(function(x){return closetName(byId(S.locations,x.id))+' ('+x.n+')'}).join(', ')):p.room)+'">'+
+        '<span'+(main?' style="background:'+main+';color:'+inkFor(main)+'"':'')+'>'+(sv.length>1?'<i class="pdot" style="background:'+pinFill(sv,col)+'"></i>':'')+esc(g?g.room:p.room)+'</span></div>'}).join('')+
+    fp.closets.filter(function(c){return byId(S.locations,c.id)}).map(function(c){var L=byId(S.locations,c.id),dim=focus&&focus!==c.id;
+      return '<div class="cpin'+(dim?' dim':'')+(ui.fpSelC===c.id?' sel':'')+'" data-cpin="'+c.id+'" style="left:'+(c.x*100)+'%;top:'+(c.y*100)+'%;--cc:'+col[c.id]+'" title="'+esc(closetName(L))+' — drag to move"><span style="background:'+col[c.id]+';color:'+inkFor(col[c.id])+'">▣ '+esc(closetName(L))+'</span></div>'}).join('')+'</div>';
+  // side panel: closets (legend), then rooms
+  var served={};groups.forEach(function(g){servedBy(g).forEach(function(x){var o=served[x.id]||(served[x.id]={rooms:0,ports:0});o.rooms++;o.ports+=x.n})});
+  h+='<aside class="fpside"><div class="muted" style="font-size:12px;margin-bottom:8px">'+(placing?'Click on the plan where <b>'+esc(placing.closet?closetName(byId(S.locations,placing.closet)):placing.room)+'</b> is. <a href="#" id="fpCancel">Cancel</a>':'Click a closet or room below, then click the plan to place it. Drag a pin to move it.')+'</div>'+
+    '<div class="row" style="gap:10px;margin:0 0 8px"><label style="margin:0;font-size:13px"><input type="checkbox" id="fpLn"'+(showLines?' checked':'')+' style="width:auto"> Show lines</label>'+(focus?'<a href="#" id="fpAll" style="font-size:13px">Show every closet</a>':'')+'</div>'+
+    '<div class="sideHead" style="padding:0 0 4px">Closets</div>'+
+    (cls.length?cls.map(function(l){var sv=served[l.id]||{rooms:0,ports:0},on=!!cpos[l.id];
+      return '<div class="fprow fpcl'+(focus===l.id?' foc':'')+(placing&&placing.closet===l.id?' on':'')+'" data-focus="'+l.id+'" title="Show only the rooms '+esc(closetName(l))+' serves"><i class="sw" style="background:'+col[l.id]+'"></i><b>'+esc(closetName(l))+'</b>'+
+        '<span class="muted" style="margin-left:auto;font-size:11px">'+sv.rooms+' room'+(sv.rooms===1?'':'s')+'</span><button class="ib" data-cplace="'+l.id+'" title="'+(on?'Move it on the plan':'Place it on the plan to draw its lines')+'">'+(on?'Move':'Place')+'</button></div>'}).join(''):'<p class="muted">No closets in this building.</p>')+
+    '<div class="sideHead" style="padding:10px 0 4px">Rooms</div>'+
+    (groups.length?groups.map(function(g){var k=roomNorm(g.room),pl=placed[k],sv=servedBy(g),dim=focus&&!sv.some(function(x){return x.id===focus});return '<div class="fprow'+(pl?' done':'')+(placing&&placing.key===k?' on':'')+(dim?' dim':'')+'" data-room="'+esc(k)+'"><i class="sw round" style="background:'+pinFill(sv,col)+'"></i><b>'+esc(g.room)+'</b><span class="muted mono" style="margin-left:auto;font-size:11px">'+(pl?'':'not pinned · ')+g.drops.length+'</span></div>'}).join('')
       :'<p class="muted">No rooms in this building yet. Set rooms on ports first (Rooms tab ▸ Set rooms…).</p>')+
-    '<p class="muted" style="font-size:12px;margin-top:10px">'+Object.keys(placed).length+' of '+groups.length+' rooms pinned</p></aside></div>';
+    '<p class="muted" style="font-size:12px;margin-top:10px">'+Object.keys(placed).filter(function(k){return gk[k]}).length+' of '+groups.length+' rooms pinned · '+Object.keys(cpos).length+' of '+cls.length+' closets placed</p></aside></div>';
   m.innerHTML=h;bindFp();
   var C=el('fpC');
   function rel(ev){var r=C.getBoundingClientRect();return {x:Math.max(0,Math.min(1,(ev.clientX-r.left)/r.width)),y:Math.max(0,Math.min(1,(ev.clientY-r.top)/r.height))}}
-  m.querySelectorAll('.fprow').forEach(function(rw){rw.onclick=function(){var k=rw.getAttribute('data-room'),g=groups.filter(function(x){return roomNorm(x.room)===k})[0];ui.fpPlace={key:k,room:g.room};ui.fpSel=null;renderFloor()}});
+  m.querySelectorAll('.fprow[data-room]').forEach(function(rw){rw.onclick=function(){var k=rw.getAttribute('data-room'),g=gk[k];ui.fpPlace={key:k,room:g.room};ui.fpSel=null;renderFloor()}});
+  m.querySelectorAll('[data-cplace]').forEach(function(b){b.onclick=function(e){e.stopPropagation();ui.fpPlace={closet:b.getAttribute('data-cplace')};ui.fpSel=null;renderFloor()}});
+  m.querySelectorAll('.fpcl[data-focus]').forEach(function(rw){rw.onclick=function(){var id=rw.getAttribute('data-focus');ui.fpFocus=ui.fpFocus===id?null:id;renderFloor()}});
+  if(el('fpAll'))el('fpAll').onclick=function(e){e.preventDefault();ui.fpFocus=null;renderFloor()};
+  el('fpLn').onchange=function(){ui.fpLines=el('fpLn').checked;renderFloor()};
   if(el('fpCancel'))el('fpCancel').onclick=function(e){e.preventDefault();ui.fpPlace=null;renderFloor()};
-  C.onclick=function(ev){if(!ui.fpPlace||ev.target.closest('.pin'))return;var q=rel(ev),k=ui.fpPlace.key;
-    fp.pins=fp.pins.filter(function(p){return p.key!==k});fp.pins.push({key:k,room:ui.fpPlace.room,x:q.x,y:q.y});
+  C.onclick=function(ev){if(!ui.fpPlace||ev.target.closest('.pin,.cpin'))return;var q=rel(ev),pl=ui.fpPlace;
+    if(pl.closet){fp.closets=fp.closets.filter(function(c){return c.id!==pl.closet});fp.closets.push({id:pl.closet,x:q.x,y:q.y});ui.fpPlace=null;save();return renderFloor()}
+    var k=pl.key;fp.pins=fp.pins.filter(function(p){return p.key!==k});fp.pins.push({key:k,room:pl.room,x:q.x,y:q.y});
     // next unpinned room is ready to place, so a whole floor goes quickly
     var nxt=groups.filter(function(g){var kk=roomNorm(g.room);return kk!==k&&!fp.pins.some(function(p){return p.key===kk})})[0];
     ui.fpPlace=nxt?{key:roomNorm(nxt.room),room:nxt.room}:null;save();renderFloor()};
-  m.querySelectorAll('.pin').forEach(function(pe){var k=pe.getAttribute('data-pin'),drag=null;
+  // drag room pins and closet markers; a click without moving opens the pop-up
+  function dragger(pe,getP,onClick){var drag=null;
     pe.onpointerdown=function(ev){ev.stopPropagation();drag={x:ev.clientX,y:ev.clientY,moved:false};pe.setPointerCapture(ev.pointerId)};
     pe.onpointermove=function(ev){if(!drag)return;if(Math.abs(ev.clientX-drag.x)+Math.abs(ev.clientY-drag.y)>4)drag.moved=true;if(!drag.moved)return;var q=rel(ev);pe.style.left=q.x*100+'%';pe.style.top=q.y*100+'%'};
-    pe.onpointerup=function(ev){if(!drag)return;var d=drag;drag=null;var p=fp.pins.filter(function(x){return x.key===k})[0];
-      if(d.moved){var q=rel(ev);p.x=q.x;p.y=q.y;save()}else{ui.fpSel=ui.fpSel===k?null:k;renderFloor()}}});
-  if(ui.fpSel){var p=fp.pins.filter(function(x){return x.key===ui.fpSel})[0];if(p)pinPop(fp,p,groups)}}
+    pe.onpointerup=function(ev){if(!drag)return;var d=drag;drag=null;var p=getP();if(d.moved){var q=rel(ev);p.x=q.x;p.y=q.y;save();renderFloor()}else onClick()}}
+  m.querySelectorAll('.pin').forEach(function(pe){var k=pe.getAttribute('data-pin');dragger(pe,function(){return fp.pins.filter(function(x){return x.key===k})[0]},function(){ui.fpSelC=null;ui.fpSel=ui.fpSel===k?null:k;renderFloor()})});
+  m.querySelectorAll('.cpin').forEach(function(pe){var id=pe.getAttribute('data-cpin');dragger(pe,function(){return fp.closets.filter(function(x){return x.id===id})[0]},function(){ui.fpSel=null;ui.fpSelC=ui.fpSelC===id?null:id;renderFloor()})});
+  if(ui.fpSel){var p=fp.pins.filter(function(x){return x.key===ui.fpSel})[0];if(p)pinPop(fp,p,groups)}
+  if(ui.fpSelC){var c=fp.closets.filter(function(x){return x.id===ui.fpSelC})[0];if(c)closetPop(fp,c,served)}}
+function closetPop(fp,c,served){var C=el('fpC'),L=byId(S.locations,c.id),sv=served[c.id]||{rooms:0,ports:0},pop=document.createElement('div');pop.className='pinpop';C.querySelectorAll('.pinpop').forEach(function(x){x.remove()});
+  pop.style.left=(c.x*100)+'%';pop.style.top=(c.y*100)+'%';if(c.x<0.25)pop.style.transform='translate(-12px,10px)';else if(c.x>0.75)pop.style.transform='translate(calc(-100% + 12px),10px)';
+  pop.innerHTML='<b>'+esc(closetName(L))+'</b><p class="muted" style="margin:4px 0 8px">Serves '+sv.rooms+' room'+(sv.rooms===1?'':'s')+' · '+sv.ports+' port'+(sv.ports===1?'':'s')+'</p>'+
+    '<div class="row"><button class="pri" data-co="1">Open closet</button><button data-cf="1">Show only its rooms</button><button data-cd="1">Remove from plan</button></div>';
+  pop.onclick=function(e){e.stopPropagation()};C.appendChild(pop);
+  pop.querySelector('[data-co]').onclick=function(){ui.loc=c.id;ui.view='map';ui.entered=true;ui.fpSelC=null;render()};
+  pop.querySelector('[data-cf]').onclick=function(){ui.fpFocus=c.id;ui.fpSelC=null;renderFloor()};
+  pop.querySelector('[data-cd]').onclick=function(){fp.closets=fp.closets.filter(function(x){return x!==c});ui.fpSelC=null;commit();toast('Closet taken off this plan.')}}
 function pinPop(fp,p,groups){var C=el('fpC'),g=groups.filter(function(x){return roomNorm(x.room)===p.key})[0],pop=document.createElement('div');pop.className='pinpop';C.querySelectorAll('.pinpop').forEach(function(x){x.remove()});
   pop.style.left=(p.x*100)+'%';pop.style.top=(p.y*100)+'%';if(p.x<0.25)pop.style.transform='translate(-12px,10px)';else if(p.x>0.75)pop.style.transform='translate(calc(-100% + 12px),10px)';
-  pop.innerHTML='<b>'+esc(g?g.room:p.room)+'</b>'+(g?'<ul>'+g.drops.map(function(e){return '<li><span class="mono">'+esc(dropName(e.label,g.room)||'—')+'</span> <span class="muted mono">'+esc(endOf(e))+'</span></li>'}).join('')+g.things.map(function(e){return '<li>'+esc(e.label)+' <span class="muted">'+esc(thingName(e.color))+'</span></li>'}).join('')+'</ul>':'<p class="muted">This room no longer has any ports.</p>')+
+  var col=fpColor(fp.bld),sv=g?servedBy(g):[];
+  pop.innerHTML='<b>'+esc(g?g.room:p.room)+'</b>'+(sv.length?'<div style="margin:4px 0;display:flex;flex-wrap:wrap;gap:4px">'+sv.map(function(x){var cc=col[x.id]||'#9ca3af';return '<span class="stc" style="background:'+cc+';color:'+inkFor(cc)+';border-color:'+cc+'">'+esc(closetName(byId(S.locations,x.id)))+' · '+x.n+'</span>'}).join('')+'</div>':'')+(g?'<ul>'+g.drops.map(function(e){return '<li><span class="mono">'+esc(dropName(e.label,g.room)||'—')+'</span> <span class="muted mono">'+esc(endOf(e))+'</span></li>'}).join('')+g.things.map(function(e){return '<li>'+esc(e.label)+' <span class="muted">'+esc(thingName(e.color))+'</span></li>'}).join('')+'</ul>':'<p class="muted">This room no longer has any ports.</p>')+
     '<div class="row">'+(g?'<button class="pri" id="ppOpen">Open room</button>':'')+'<button id="ppDel">Remove pin</button></div>';
   pop.onclick=function(e){e.stopPropagation()};C.appendChild(pop);
   var bo=pop.querySelector('#ppOpen'),bd=pop.querySelector('#ppDel');
