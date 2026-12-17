@@ -456,7 +456,7 @@ function kindRow(k){for(var i=0;i<DEVICE_KINDS.length;i++)if(DEVICE_KINDS[i][0]=
 function kindOpts(){return DEVICE_KINDS.map(function(k){return [k[0],k[1]]})}
 function portsTxt(d){return (d.portCount?d.portCount+(d.kind==='pdu'||d.kind==='ups'?' outlets':sfpMain(d)?' SFP+ ports':' ports'):(d.kind==='pdu'||d.kind==='ups'?'no outlets':'no ports'))+(d.sfp?' + '+d.sfp+' SFP+':'')}
 function deviceColor(d){return d.color||DEV_FALLBACK[d.kind]||'#2563eb'}
-var APP_VERSION='4.8.0'; // bump on every revision; the delivered file is named closet-mapper-v<version>.html
+var APP_VERSION='4.9.0'; // bump on every revision; the delivered file is named closet-mapper-v<version>.html
 
 var Q='"'; // double-quote char used when building the cable rows on the Labels tab
 function siteFold(){var c={};(S.sites||[]).forEach(function(st,i){if(i>0)c[st.id]=true});return c}
@@ -3980,11 +3980,12 @@ function loadPdfJs(){if(window.pdfjsLib)return Promise.resolve(window.pdfjsLib);
     sc.onerror=function(){sc.remove();next(i+1)};document.head.appendChild(sc)})(0)})}
 // every line, shape and word on one page, in page points (y down)
 function pdfPageData(lib,doc,n){return doc.getPage(n).then(function(page){var vp=page.getViewport({scale:1});
-  return Promise.all([page.getOperatorList(),page.getTextContent()]).then(function(r){var ol=r[0],tc=r[1],O=lib.OPS,M=vp.transform.slice(),st=[],lw=1,fillL=0,strokeL=0,pat=false,paths=[],imgs=0,pend=null;
+  return Promise.all([page.getOperatorList(),page.getTextContent()]).then(function(r){var ol=r[0],tc=r[1],O=lib.OPS,M=vp.transform.slice(),st=[],lw=1,fillL=0,strokeL=0,pat=false,paths=[],imgs=0,pend=null,frgb=[0,0,0];
     function mul(m,k){return [m[0]*k[0]+m[2]*k[1],m[1]*k[0]+m[3]*k[1],m[0]*k[2]+m[2]*k[3],m[1]*k[2]+m[3]*k[3],m[0]*k[4]+m[2]*k[5]+m[4],m[1]*k[4]+m[3]*k[5]+m[5]]}
-    function lum(a){if(typeof a==='string'){var hx=parseInt(a.replace('#',''),16);a=[hx>>16&255,hx>>8&255,hx&255]}return a&&a.length>=3?(0.299*a[0]+0.587*a[1]+0.114*a[2])/255:0}
+    function rgbOf(a){if(typeof a==='string'){var hx=parseInt(a.replace('#',''),16);return [hx>>16&255,hx>>8&255,hx&255]}return a&&a.length>=3?[a[0],a[1],a[2]]:[0,0,0]}
+    function lum(a){a=rgbOf(a);return (0.299*a[0]+0.587*a[1]+0.114*a[2])/255}
     function T(x,y){return [M[0]*x+M[2]*y+M[4],M[1]*x+M[3]*y+M[5]]}
-    function push(){st.push([M,lw,fillL,strokeL,pat])}function pop(){var q=st.pop();if(q){M=q[0];lw=q[1];fillL=q[2];strokeL=q[3];pat=q[4]}}
+    function push(){st.push([M,lw,fillL,strokeL,pat,frgb])}function pop(){var q=st.pop();if(q){M=q[0];lw=q[1];fillL=q[2];strokeL=q[3];pat=q[4];frgb=q[5]}}
     function build(a){var ops=a[0],c=a[1],j=0,subs=[],cur=null,px=0,py=0,sx=0,sy=0,curve=false;
       function mv(x,y){cur=[T(x,y)];subs.push(cur);px=sx=x;py=sy=y}function ln(x,y){if(!cur)mv(px,py);cur.push(T(x,y));px=x;py=y}
       function bz(x1,y1,x2,y2,x3,y3){curve=true;if(!cur)mv(px,py);var x0=px,y0=py;for(var t=1;t<=8;t++){var u=t/8,v=1-u;cur.push(T(v*v*v*x0+3*v*v*u*x1+3*v*u*u*x2+u*u*u*x3,v*v*v*y0+3*v*v*u*y1+3*v*u*u*y2+u*u*u*y3))}px=x3;py=y3}
@@ -4000,11 +4001,11 @@ function pdfPageData(lib,doc,n){return doc.getPage(n).then(function(page){var vp
       if(f===O.save)push();else if(f===O.restore)pop();else if(f===O.transform)M=mul(M,a);
       else if(f===O.paintFormXObjectBegin){push();if(a&&a[0])M=mul(M,a[0])}else if(f===O.paintFormXObjectEnd)pop();
       else if(f===O.beginGroup){push();if(a&&a[0]&&a[0].matrix)M=mul(M,a[0].matrix)}else if(f===O.endGroup)pop();
-      else if(f===O.setLineWidth)lw=a[0];else if(f===O.setFillRGBColor){fillL=lum(a.length===1?a[0]:a);pat=false}else if(f===O.setStrokeRGBColor)strokeL=lum(a.length===1?a[0]:a);
+      else if(f===O.setLineWidth)lw=a[0];else if(f===O.setFillRGBColor){frgb=rgbOf(a.length===1?a[0]:a);fillL=lum(frgb);pat=false}else if(f===O.setStrokeRGBColor)strokeL=lum(a.length===1?a[0]:a);
       else if(f===O.setFillColorN||f===O.shadingFill)pat=true;
       else if(f===O.constructPath)pend=build(a);
       else if(pend&&(S_.indexOf(f)>=0||F_.indexOf(f)>=0||B_.indexOf(f)>=0)){var sc=Math.sqrt(Math.abs(M[0]*M[3]-M[1]*M[2]));
-        paths.push({subs:pend.subs,curve:pend.curve,w:Math.max(0.1,(lw||0.1)*sc),s:S_.indexOf(f)>=0||B_.indexOf(f)>=0,f:F_.indexOf(f)>=0||B_.indexOf(f)>=0,fl:fillL,sl:strokeL,pat:pat});pend=null}
+        paths.push({subs:pend.subs,curve:pend.curve,w:Math.max(0.1,(lw||0.1)*sc),s:S_.indexOf(f)>=0||B_.indexOf(f)>=0,f:F_.indexOf(f)>=0||B_.indexOf(f)>=0,fl:fillL,sl:strokeL,pat:pat,rgb:frgb});pend=null}
       else if(f===O.endPath)pend=null;
       else if(I_.indexOf(f)>=0)imgs++}
     var texts=tc.items.filter(function(it){return it.str&&it.str.trim()}).map(function(it){var t=lib.Util.transform(vp.transform,it.transform),fh=Math.hypot(t[2],t[3])||1,dl=Math.hypot(t[0],t[1])||1,
@@ -4020,17 +4021,24 @@ function pdfDefaults(D){var ws=pdfWeights(D),tot=ws.reduce(function(t,x){return 
   for(var i=ws.length-1;i>=0;i--){acc+=ws[i].L;if(acc>=tot*0.25){wi=i;break}}return {wi:wi,size:2,text:false,ws:ws}}
 function roomishText(t){return /^((rm|room)\.?\s*)?[a-z]{0,3}[-\s]?\d{1,4}[a-z]?$/i.test(t)}
 // redraw the page with only what's wanted; room numbers that match your rooms become pins
-function pdfClean(D,opt,groups){var ws=opt.ws,minW=ws.length?ws[Math.min(opt.wi,ws.length-1)].w*0.99:0,diag=Math.hypot(D.W,D.H),minSz=diag*[0,0.002,0.004,0.007,0.011,0.016,0.024][opt.size||0];
+function pdfClean(D,opt,groups,closets){var closetOf=closetMatcher(closets||[]);function satOf(c){var mx=Math.max(c[0],c[1],c[2]),mn=Math.min(c[0],c[1],c[2]);return mx-mn>60&&(mx-mn)/(mx||1)>0.35}var ws=opt.ws,minW=ws.length?ws[Math.min(opt.wi,ws.length-1)].w*0.99:0,diag=Math.hypot(D.W,D.H),minSz=diag*[0,0.002,0.004,0.007,0.011,0.016,0.024][opt.size||0];
   var keys={};groups.forEach(function(g){keys[roomNorm(g.room)]=g});
   var strokes=[],fills=[],bb=[Infinity,Infinity,-Infinity,-Infinity];
   function grow(x,y){if(x<bb[0])bb[0]=x;if(y<bb[1])bb[1]=y;if(x>bb[2])bb[2]=x;if(y>bb[3])bb[3]=y}
   function size(sb){var a=Infinity,b=Infinity,c=-Infinity,d=-Infinity;sb.forEach(function(q){if(q[0]<a)a=q[0];if(q[1]<b)b=q[1];if(q[0]>c)c=q[0];if(q[1]>d)d=q[1]});return Math.hypot(c-a,d-b)}
   D.paths.forEach(function(p){
-    if(p.f&&!p.pat&&p.fl<0.6){var fs=p.subs.filter(function(sb){return sb.length>2&&size(sb)>=minSz});if(fs.length){fills.push(fs);fs.forEach(function(sb){sb.forEach(function(q){grow(q[0],q[1])})})}}
+    var coloured=p.f&&!p.pat&&p.rgb&&satOf(p.rgb);
+    if(p.f&&!p.pat&&(p.fl<0.6||coloured)){var fs=p.subs.filter(function(sb){return sb.length>2&&(size(sb)>=minSz||coloured)});if(fs.length){fills.push({subs:fs,rgb:coloured?p.rgb:null});fs.forEach(function(sb){sb.forEach(function(q){grow(q[0],q[1])})})}}
     if(p.s&&p.sl<=0.85&&p.w>=minW){var ss=p.subs.filter(function(sb){return sb.length>1&&size(sb)>=minSz});if(ss.length){strokes.push({w:p.w,subs:ss});ss.forEach(function(sb){sb.forEach(function(q){grow(q[0],q[1])})})}}});
   // words: room numbers that are your rooms become pins (largest print wins); other room numbers stay as text; the rest only if asked
-  var pinBy={},txt=[];
-  D.texts.forEach(function(t){var cand=[roomNorm(t.s)].concat(t.s.split(/\s+/).map(roomNorm)),hit=null;cand.some(function(k){if(keys[k]){hit=k;return true}});
+  var pinBy={},txt=[],cAt={};
+  // two-line names ("Wrestling / Room")
+  joinNames(D.texts.map(function(t){return {t:t.s,x0:t.x-t.w/2,x1:t.x+t.w/2,y0:t.y-t.fh/2,y1:t.y+t.fh/2,src:t}}),keys,function(o){return o.y1-o.y0}).forEach(function(j){
+    var t={s:j.t,x:(j.x0+j.x1)/2,y:(j.y0+j.y1)/2,fh:j.a.src.fh,ang:0,w:j.x1-j.x0};if(!pinBy[j.k]||t.fh>pinBy[j.k].t.fh){pinBy[j.k]={t:t,k:j.k};j.a.src.used=j.b.src.used=1}});
+  D.texts.forEach(function(t){if(t.used)return;var cid=closetOf(t.s);if(cid&&!keys[roomNorm(t.s)]){var best=null,bd=diag*0.25;
+      fills.forEach(function(f){if(!f.rgb)return;f.subs.forEach(function(sb){var a=Infinity,b=Infinity,c=-Infinity,d=-Infinity;sb.forEach(function(q){if(q[0]<a)a=q[0];if(q[1]<b)b=q[1];if(q[0]>c)c=q[0];if(q[1]>d)d=q[1]});
+        var dd=Math.hypot(Math.max(a-t.x,0,t.x-c),Math.max(b-t.y,0,t.y-d));if(dd<bd){bd=dd;best=[(a+c)/2,(b+d)/2]}})});if(best&&!cAt[cid])cAt[cid]=best;txt.push({t:t,room:1});return}
+    var cand=[roomNorm(t.s)].concat(t.s.split(/\s+/).map(roomNorm)),hit=null;cand.some(function(k){if(keys[k]){hit=k;return true}});
     if(hit){if(!pinBy[hit]||t.fh>pinBy[hit].fh)pinBy[hit]={t:t,k:hit}}else if(roomishText(t.s))txt.push({t:t,room:1});else if(opt.text)txt.push({t:t})});
   Object.keys(pinBy).forEach(function(k){grow(pinBy[k].t.x,pinBy[k].t.y)});txt.forEach(function(x){if(x.room)grow(x.t.x,x.t.y)});
   if(bb[0]===Infinity)bb=[0,0,D.W,D.H];
@@ -4038,13 +4046,14 @@ function pdfClean(D,opt,groups){var ws=opt.ws,minW=ws.length?ws[Math.min(opt.wi,
   var pad=Math.max(bb[2]-bb[0],bb[3]-bb[1])*0.03;bb=[Math.max(0,bb[0]-pad),Math.max(0,bb[1]-pad),Math.min(D.W,bb[2]+pad),Math.min(D.H,bb[3]+pad)];
   var OW=2000,k=OW/Math.max(1,bb[2]-bb[0]),OH=Math.max(50,Math.round((bb[3]-bb[1])*k)),X=function(v){return ((v-bb[0])*k).toFixed(1)},Y=function(v){return ((v-bb[1])*k).toFixed(1)};
   function dOf(sb){return 'M'+sb.map(function(q){return X(q[0])+' '+Y(q[1])}).join('L')}
-  var byW={};strokes.forEach(function(st){var w=Math.max(1.4,Math.min(10,st.w*k*0.9)),key=(Math.round(w*2)/2).toFixed(1);(byW[key]=byW[key]||[]).push(st.subs.map(dOf).join(''))});
+  var byW={};strokes.forEach(function(st){var w=Math.max(2.2,Math.min(10,st.w*k*0.9)),key=(Math.round(w*2)/2).toFixed(1);(byW[key]=byW[key]||[]).push(st.subs.map(dOf).join(''))});
   var svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+OW+' '+OH+'" width="'+OW+'" height="'+OH+'"><rect width="'+OW+'" height="'+OH+'" fill="#0f1821"/>'+
-    '<g fill="#56677a" stroke="none">'+fills.map(function(fs){return '<path d="'+fs.map(dOf).join('')+'Z"/>'}).join('')+'</g>'+
+    '<g fill="#56677a" stroke="none">'+fills.map(function(f){return '<path d="'+f.subs.map(dOf).join('')+'Z"'+(f.rgb?' fill="rgb('+f.rgb.join(',')+')"':'')+'/>'}).join('')+'</g>'+
     '<g fill="none" stroke="#d3dde8" stroke-linecap="round" stroke-linejoin="round">'+Object.keys(byW).map(function(w){return '<path stroke-width="'+w+'" d="'+byW[w].join('')+'"/>'}).join('')+'</g>'+
     '<g font-family="Arial,Helvetica,sans-serif" text-anchor="middle" dominant-baseline="central">'+txt.map(function(x){var t=x.t,fs=Math.max(9,t.fh*k);return '<text x="'+X(t.x)+'" y="'+Y(t.y)+'" font-size="'+fs.toFixed(1)+'"'+(x.room?' font-weight="700" fill="#9fb0c3"':' fill="#6f8296"')+(Math.abs(t.ang)>1?' transform="rotate('+t.ang.toFixed(1)+' '+X(t.x)+' '+Y(t.y)+')"':'')+'>'+esc(t.s)+'</text>'}).join('')+'</g></svg>';
   var pins=Object.keys(pinBy).map(function(kk){var t=pinBy[kk].t;return {key:kk,room:keys[kk].room,x:+((t.x-bb[0])*k/OW).toFixed(5),y:+((t.y-bb[1])*k/OH).toFixed(5),c:1}});
-  return {svg:svg,W:OW,H:OH,pins:pins,lines:strokes.length,missing:groups.filter(function(g){return !pinBy[roomNorm(g.room)]}).map(function(g){return g.room})}}
+  var cps=Object.keys(cAt).map(function(id){return {id:id,x:+((cAt[id][0]-bb[0])*k/OW).toFixed(5),y:+((cAt[id][1]-bb[1])*k/OH).toFixed(5)}});
+  return {svg:svg,W:OW,H:OH,pins:pins,closets:cps,lines:strokes.length,missing:groups.filter(function(g){return !pinBy[roomNorm(g.room)]}).map(function(g){return g.room})}}
 function svgData(svg){return 'data:image/svg+xml;base64,'+btoa(unescape(encodeURIComponent(svg)))}
 function pdfPicture(lib,doc,n){return doc.getPage(n).then(function(page){var v0=page.getViewport({scale:1}),sc=2600/Math.max(v0.width,v0.height),vp=page.getViewport({scale:sc}),cv=document.createElement('canvas');cv.width=Math.round(vp.width);cv.height=Math.round(vp.height);
   return page.render({canvasContext:cv.getContext('2d'),viewport:vp}).promise.then(function(){var d=cv.toDataURL('image/png');if(d.length>4e6)d=cv.toDataURL('image/jpeg',0.9);return {data:d,w:cv.width,h:cv.height}})})}
@@ -4068,12 +4077,12 @@ function pdfImport(file,fp){toast('Reading the PDF…');var lib,doc,cache={},pag
     el('piX').onclick=function(){closeOvl('pdfov')};
     el('piPic').onclick=function(){el('piPic').disabled=true;el('piPic').textContent='Rendering…';var nm=el('piN')?el('piN').value:null;pdfPicture(lib,doc,page).then(function(im){closeOvl('pdfov');pdfApply(fp,im.data,im.w,im.h,null,nm,false,'')}).catch(function(e){toast('Could not draw that page: '+(e&&e.message||e),1);closeOvl('pdfov')})};
     if(scan){el('piPrev').innerHTML='<p class="muted" style="padding:20px">No preview — this page is a scan.</p>';return}
-    var t=null;function redo(){clearTimeout(t);t=setTimeout(function(){opt.wi=+el('piW').value;opt.size=+el('piS').value;opt.text=el('piT').checked;cur=pdfClean(D,opt,groups);
+    var t=null;function redo(){clearTimeout(t);t=setTimeout(function(){opt.wi=+el('piW').value;opt.size=+el('piS').value;opt.text=el('piT').checked;cur=pdfClean(D,opt,groups,fpClosets(ui.fpB));
       el('piPrev').innerHTML='<img src="'+svgData(cur.svg)+'" alt="Preview">';
       var w=opt.ws[opt.wi];el('piWl').textContent=w?'Keeping lines '+(Math.round(w.w*100)/100)+' pt and thicker':'';
-      el('piStat').innerHTML='<b>'+cur.pins.length+' of '+groups.length+'</b> of your rooms found by their number on the plan.'+(cur.missing.length?'<div class="muted" style="margin-top:4px">Not on this page: '+esc(cur.missing.slice(0,25).join(', '))+(cur.missing.length>25?' …':'')+' — pin those by hand.</div>':'')},60)}
+      el('piStat').innerHTML='<b>'+cur.pins.length+' of '+groups.length+'</b> of your rooms found by their number on the plan'+(cur.closets.length?', and <b>'+cur.closets.length+'</b> closet'+(cur.closets.length===1?'':'s')+' by their label':'')+'.'+(cur.missing.length?'<div class="muted" style="margin-top:4px">Not on this page: '+esc(cur.missing.slice(0,25).join(', '))+(cur.missing.length>25?' …':'')+' — pin those by hand.</div>':'')},60)}
     ['piW','piS'].forEach(function(id){el(id).oninput=redo});el('piT').onchange=redo;redo();
-    el('piGo').onclick=function(){if(!cur)return;var nm=el('piN')?el('piN').value:null,ol=el('piO').checked;closeOvl('pdfov');pdfApply(fp,svgData(cur.svg),cur.W,cur.H,cur.pins,nm,ol,'clean')}}}
+    el('piGo').onclick=function(){if(!cur)return;var nm=el('piN')?el('piN').value:null,ol=el('piO').checked;closeOvl('pdfov');pdfApply(fp,svgData(cur.svg),cur.W,cur.H,cur.pins,nm,ol,'clean',cur.closets)}}}
 function pdfApply(fp,data,w,h,pins,name,outline,kind,closets){if(kind==null)kind=pins?'clean':'';var pid=uid();phPut(pid,data);if(cloudOn()&&CS.team)photoUpload(pid,data).catch(function(){});
   if(fp){phPut(fp.img,null);photoRemove(fp.img);fp.img=pid;fp.w=w;fp.h=h;fp.kind=kind;fp.shapes={};
     if(pins)pins.forEach(function(p){fp.pins=fp.pins.filter(function(x){return x.key!==p.key});fp.pins.push(p)});
@@ -4095,6 +4104,14 @@ function chamfer(src,w,h,want){var n=w*h,D=new Float32Array(n),i,x,y,v,R2=1.4142
   for(y=0;y<h;y++)for(x=0;x<w;x++){i=y*w+x;v=D[i];if(!v)continue;if(x>0&&D[i-1]+1<v)v=D[i-1]+1;if(y>0){if(D[i-w]+1<v)v=D[i-w]+1;if(x>0&&D[i-w-1]+R2<v)v=D[i-w-1]+R2;if(x<w-1&&D[i-w+1]+R2<v)v=D[i-w+1]+R2}D[i]=v}
   for(y=h-1;y>=0;y--)for(x=w-1;x>=0;x--){i=y*w+x;v=D[i];if(!v)continue;if(x<w-1&&D[i+1]+1<v)v=D[i+1]+1;if(y<h-1){if(D[i+w]+1<v)v=D[i+w]+1;if(x<w-1&&D[i+w+1]+R2<v)v=D[i+w+1]+R2;if(x>0&&D[i+w-1]+R2<v)v=D[i+w-1]+R2}D[i]=v}
   return D}
+function closetMatcher(closets){var ck=[],parts={};closets.forEach(function(l){var nm=closetName(l).toUpperCase(),toks=nm.split(/[^A-Z0-9]+/).filter(function(t){return t.length>=3});ck.push({id:l.id,whole:nm.replace(/[^A-Z0-9]/g,''),toks:toks});toks.forEach(function(t){parts[t]=(parts[t]||0)+1})});
+  return function(t){var u=String(t).toUpperCase().replace(/[^A-Z0-9]/g,''),fx=ocrFix(String(t)).toUpperCase().replace(/[^A-Z0-9]/g,'');if(u.length<3)return null;var hit=null;
+    ck.some(function(c){if(c.whole===u||c.whole===fx||c.toks.some(function(t2){return parts[t2]===1&&(t2===u||t2===fx)})){hit=c.id;return true}});return hit}}
+// room names of more than one word ("Wrestling Room") can be printed on two lines: try neighbouring words together
+function joinNames(items,keys,size){var multi=Object.keys(keys).some(function(k){return / /.test(keys[k].room.trim())});if(!multi)return [];var out=[];
+  items.forEach(function(a,i){items.forEach(function(b,j){if(i===j)return;var sa=size(a),sb=size(b),s=Math.max(sa,sb);if(Math.max(sa,sb)>1.8*Math.min(sa,sb))return;
+    var ov=Math.min(a.x1,b.x1)-Math.max(a.x0,b.x0),below=b.y0-a.y1,right=b.x0-a.x1,sameLine=Math.abs((a.y0+a.y1)/2-(b.y0+b.y1)/2)<0.5*s;
+    if((ov>-0.3*s&&below>-0.3*s&&below<0.9*s)||(sameLine&&right>-0.2*s&&right<1.2*s)){var t=a.t+' '+b.t,k=roomNorm(t);if(keys[k])out.push({t:t,k:k,a:a,b:b,x0:Math.min(a.x0,b.x0),y0:Math.min(a.y0,b.y0),x1:Math.max(a.x1,b.x1),y1:Math.max(a.y1,b.y1)})}})});return out}
 // even out the lighting (photos), giving ink 0..1 per pixel, which pixels are coloured ink (red room numbers, highlighted closets), and a grey copy for the reader
 function imgPrep(img){var W0=img.naturalWidth||img.width,H0=img.naturalHeight||img.height,sc=Math.min(2,2600/Math.max(W0,H0)),w=Math.round(W0*sc),h=Math.round(H0*sc),cv=document.createElement('canvas');cv.width=w;cv.height=h;
   var x=cv.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(img,0,0,w,h);var d=x.getImageData(0,0,w,h),px=d.data,n=w*h,L=new Float32Array(n),rgb=new Uint8ClampedArray(n*3),col=new Uint8Array(n),nCol=0,i;
@@ -4127,7 +4144,7 @@ function textClusters(bin,w,h,loose){var n=w*h,lab=new Int32Array(n),comps=[],md
   var G=sMax,grid={};comps.forEach(function(c,k){var key=Math.floor(c.cx/G)+','+Math.floor(c.cy/G);(grid[key]=grid[key]||[]).push(k)});
   comps.forEach(function(a,k){var gx=Math.floor(a.cx/G),gy=Math.floor(a.cy/G);for(var dy=-1;dy<=1;dy++)for(var dx=-1;dx<=1;dx++){(grid[(gx+dx)+','+(gy+dy)]||[]).forEach(function(j){if(j<=k)return;var b=comps[j],
       gX=Math.max(0,Math.max(a.x0,b.x0)-Math.min(a.x1,b.x1)),gY=Math.max(0,Math.max(a.y0,b.y0)-Math.min(a.y1,b.y1)),ms=Math.max(a.s,b.s);
-      if(Math.hypot(gX,gY)<0.5*ms&&Math.hypot(a.cx-b.cx,a.cy-b.cy)<1.25*ms&&ms/Math.min(a.s,b.s)<2.6)par[f(j)]=f(k)})}});
+      var thin=function(c){return (c.x1-c.x0+1)<0.45*(c.y1-c.y0+1)},lim=thin(a)||thin(b)?0.8:0.5;if(Math.hypot(gX,gY)<lim*ms&&Math.hypot(a.cx-b.cx,a.cy-b.cy)<(lim>0.5?1.3:1.25)*ms&&ms/Math.min(a.s,b.s)<2.6)par[f(j)]=f(k)})}});
   var groups={};comps.forEach(function(c,k){(groups[f(k)]=groups[f(k)]||[]).push(c)});
   var out=[];Object.keys(groups).forEach(function(g){var cs=groups[g];if(cs.length>14)return;var x0=w,y0=h,x1=0,y1=0,ss=cs.map(function(c){return c.s}).sort(function(p,q){return p-q}),med=ss[ss.length>>1];
     cs.forEach(function(c){if(c.x0<x0)x0=c.x0;if(c.y0<y0)y0=c.y0;if(c.x1>x1)x1=c.x1;if(c.y1>y1)y1=c.y1});
@@ -4152,11 +4169,7 @@ function textSheet(cl,P,T){T=T||40;var w=P.w,SW=2400,X=40,Y=40,rows=[],row=[],ro
 function tessWords(r){var out=[];(r.data.blocks||[]).forEach(function(b){(b.paragraphs||[]).forEach(function(p){(p.lines||[]).forEach(function(l){out.push((l.words||[]).map(function(x){return {t:x.text||'',c:x.confidence||0,b:x.bbox}}))})})});
   if(!out.length&&r.data.words)out=[r.data.words.map(function(x){return {t:x.text||'',c:x.confidence||0,b:x.bbox}})];return out}
 // read a picture's room numbers and closet labels. Two passes: every word candidate on its own (any angle), then the whole page for anything missed.
-function readPlanText(P,groups,closets,onProg){var keys={},ck=[];groups.forEach(function(g){keys[roomNorm(g.room)]=g});
-  // closet labels: a closet's own name, or a part of it only that closet has (IDF1 in HS-IDF1)
-  var parts={};closets.forEach(function(l){var nm=closetName(l).toUpperCase(),toks=nm.split(/[^A-Z0-9]+/).filter(function(t){return t.length>=3});ck.push({id:l.id,whole:nm.replace(/[^A-Z0-9]/g,''),toks:toks});toks.forEach(function(t){parts[t]=(parts[t]||0)+1})});
-  function closetOf(t){var u=t.toUpperCase().replace(/[^A-Z0-9]/g,''),fx=ocrFix(t).toUpperCase().replace(/[^A-Z0-9]/g,'');if(u.length<3)return null;var hit=null;
-    ck.some(function(c){if(c.whole===u||c.whole===fx||c.toks.some(function(t2){return parts[t2]===1&&(t2===u||t2===fx)})){hit=c.id;return true}});return hit}
+function readPlanText(P,groups,closets,onProg){var keys={};groups.forEach(function(g){keys[roomNorm(g.room)]=g});var closetOf=closetMatcher(closets);
   return loadTess().then(function(T){var abs=function(x){return new URL(x,location.href).href},base='lib/tesseract-'+TESS_V+'/',
       opt=TESS_LOCAL&&/^https?:/.test(location.protocol)?{workerPath:abs(base+'worker.min.js'),corePath:abs(base+'core'),langPath:abs(base+'lang')}:{},pass=0;
     opt.logger=function(m){if(onProg&&m&&m.status==='recognizing text')onProg((pass+m.progress)/2)};
@@ -4191,30 +4204,40 @@ function readPlanText(P,groups,closets,onProg){var keys={},ck=[];groups.forEach(
             phrases.push({t:t,c:c,b:bb,s:bb.y1-bb.y0})}});
           wk.terminate();
           // big solid coloured areas: highlighted closets
-          var blobs=[],lab=new Int32Array(n),stk=[],id=0,md=Math.max(w,h),inWord=new Uint8Array(n);phrases.forEach(function(ph){if(ph.cl&&ph.px&&ph.c>=40&&ph.t.replace(/[^a-z0-9]/gi,'').length>=2)ph.px.forEach(function(j){inWord[j]=1})});
+          var blobs=[],lab=new Int32Array(n),stk=[],id=0,md=Math.max(w,h),inWord=new Uint8Array(n);cl.forEach(function(c){if(c.n>=2)c.cs.forEach(function(cc){if(cc.s<=c.s*1.3)cc.px.forEach(function(j){inWord[j]=1})})});phrases.forEach(function(ph){if(ph.cl&&ph.px&&ph.c>=40&&ph.t.replace(/[^a-z0-9]/gi,'').length>=2)ph.px.forEach(function(j){inWord[j]=1})});
           for(i=0;i<n;i++){if(!colBin[i]||lab[i])continue;var word=inWord[i];id++;lab[i]=id;stk.push(i);var cnt=0,x0=w,y0=h,x1=0,y1=0;
             while(stk.length){var q=stk.pop(),qx=q%w,qy=(q-qx)/w;cnt++;if(qx<x0)x0=qx;if(qx>x1)x1=qx;if(qy<y0)y0=qy;if(qy>y1)y1=qy;[qx>0?q-1:-1,qx<w-1?q+1:-1,q-w,q+w].forEach(function(nb){if(nb>=0&&nb<n&&colBin[nb]&&!lab[nb]){lab[nb]=id;stk.push(nb)}})}
-            var bw=x1-x0+1,bh=y1-y0+1;if(!word&&cnt>(md*0.005)*(md*0.005)&&cnt/(bw*bh)>0.45&&Math.min(bw,bh)>=0.4*Math.max(bw,bh))blobs.push({cx:(x0+x1)/2,cy:(y0+y1)/2,x0:x0,y0:y0,x1:x1,y1:y1})}
+            var bw=x1-x0+1,bh=y1-y0+1;if(!word&&cnt>(md*0.0025)*(md*0.0025)&&cnt/(bw*bh)>0.45&&Math.min(bw,bh)>=0.12*Math.max(bw,bh))blobs.push({cx:(x0+x1)/2,cy:(y0+y1)/2,x0:x0,y0:y0,x1:x1,y1:y1,n:cnt})}
           var hits={},roomish=[],other=[],cpos={},claims={},unsure=[],pageHits={};
           function phraseKey(t){var r=null,ex=false;[t,ocrFix(t)].concat(t.split(/\s+/)).some(function(x,ci){var kk=roomNorm(x);if(kk&&keys[kk]){r=kk;ex=ci===0||ci>=2;return true}});return {k:r,ex:ex}}
           function mk(ph,guess){return {k:ph.k,b:ph.b,px:ph.px,g:guess?ph.t:null}}
-          function asCloset(ph){var cid=closetOf(ph.t);if(!cid||ph.c<30)return false;var bx=(ph.b.x0+ph.b.x1)/2,by=(ph.b.y0+ph.b.y1)/2,bst=null,bd=md*0.15;
-            blobs.forEach(function(bl){var d=Math.hypot(Math.max(bl.x0-bx,0,bx-bl.x1),Math.max(bl.y0-by,0,by-bl.y1));if(d<bd){bd=d;bst=bl}});if(bst&&!cpos[cid])cpos[cid]={x:bst.cx,y:bst.cy};return true}
+          if(window.CM_OCR_DEBUG)window.CM_OCR_DEBUG={cl:cl.map(function(c){return [Math.round(c.cx),Math.round(c.cy),c.n,Math.round(c.s),Math.round(c.ang)]}),ph:phrases.map(function(x){return x.t+'('+Math.round(x.c)+(x.cl?'c':'')+')@'+Math.round((x.b.x0+x.b.x1)/2)+','+Math.round((x.b.y0+x.b.y1)/2)}),blobs:blobs.map(function(b){return [Math.round(b.cx),Math.round(b.cy),b.x1-b.x0+1,b.y1-b.y0+1,b.n]})};
+          var cLabels=[];function asCloset(ph){var cid=closetOf(ph.t);if(!cid||ph.c<30)return false;cLabels.push({id:cid,b:ph.b});return true}
+          function splitJoined(ph){var u=roomNorm(ph.t);if(u.length<4||keys[u])return null;for(var i=2;i<=u.length-2;i++){var a=u.slice(0,i),b=u.slice(i);if(keys[a]&&keys[b]){var b0=ph.b,wide=(b0.x1-b0.x0)>=(b0.y1-b0.y0),f=i/u.length,
+                cut=wide?b0.x0+(b0.x1-b0.x0)*f:b0.y0+(b0.y1-b0.y0)*f,A={t:a,c:ph.c,cl:ph.cl,ci:ph.ci,s:ph.s,b:wide?{x0:b0.x0,y0:b0.y0,x1:cut,y1:b0.y1}:{x0:b0.x0,y0:b0.y0,x1:b0.x1,y1:cut}},B={t:b,c:ph.c,cl:ph.cl,ci:(ph.ci||0)+0.5,s:ph.s,b:wide?{x0:cut,y0:b0.y0,x1:b0.x1,y1:b0.y1}:{x0:b0.x0,y0:cut,x1:b0.x1,y1:b0.y1}};
+                if(ph.px){A.px=ph.px.filter(function(j){return wide?(j%w)<cut:Math.floor(j/w)<cut});B.px=ph.px.filter(function(j){return wide?(j%w)>=cut:Math.floor(j/w)>=cut})}return [A,B]}}return null}
+          var more=[];phrases.forEach(function(ph){var sp=ph.t&&splitJoined(ph);if(sp){ph.t='';more=more.concat(sp)}});phrases=phrases.concat(more);
+          joinNames(phrases.filter(function(ph){return ph.t&&ph.c>=40&&!phraseKey(ph.t).k}).map(function(ph){return {t:ph.t,x0:ph.b.x0,y0:ph.b.y0,x1:ph.b.x1,y1:ph.b.y1,ph:ph}}),keys,function(o){return o.y1-o.y0}).forEach(function(j){
+            phrases.push({t:j.t,c:Math.min(j.a.ph.c,j.b.ph.c),b:{x0:j.x0,y0:j.y0,x1:j.x1,y1:j.y1},s:j.a.ph.s,px:(j.a.ph.px||[]).concat(j.b.ph.px||[]),cl:j.a.ph.cl,ci:'n'+j.t})});
           phrases.forEach(function(ph){if(!ph.t)return;var r=phraseKey(ph.t);
             if(ph.cl){if(r.k&&(ph.c>=30||(r.ex&&r.k.length>=2))){ph.k=r.k;(claims[r.k]=claims[r.k]||[]).push(ph);return}
               if(asCloset(ph))return;unsure.push(ph)}
-            else{if(r.k&&ph.c>=55){if(!pageHits[r.k]||ph.c>pageHits[r.k].c){ph.k=r.k;pageHits[r.k]=ph}return}if(asCloset(ph))return}
+            else{if(r.k&&ph.c>=55){if(!pageHits[r.k]||ph.c>pageHits[r.k].c){ph.k=r.k;pageHits[r.k]=ph}return}if(asCloset(ph))return;if(ph.c>=55){ph.ci='p'+(unsure.length);unsure.push(ph)}}
             if(roomishText(ocrFix(ph.t))&&ph.c>=45)roomish.push(ph.b);else if(ph.c>=60&&ph.t.length>1)other.push(ph.b)});
           // a room read in exactly one place is settled
           Object.keys(claims).forEach(function(k){var L=[],ids={};claims[k].forEach(function(ph){if(!ids[ph.ci]){ids[ph.ci]=1;L.push(ph)}});if(L.length===1)hits[k]=mk(L[0]);else L.forEach(function(ph){ph.clash=k;unsure.push(ph)})});
           // unclear readings: try the look-alike digits (5/8, 3/8, 1/7…) and let the neighbouring room numbers decide (153 sits by 152 and 154)
-          var LOOK={'0':'86','1':'7','2':'7','3':'85','5':'836','6':'850','7':'12','8':'35609','9':'8'};
-          function variants(t){var out={};[t,ocrFix(t)].forEach(function(b0){var b1=roomNorm(b0);out[b1]=1;for(var i=0;i<b1.length;i++){var alt=LOOK[b1[i]]||'';for(var j=0;j<alt.length;j++)out[b1.slice(0,i)+alt[j]+b1.slice(i+1)]=1}});return Object.keys(out)}
+          var LOOK={'0':'86D','1':'7I','2':'7','3':'85','4':'A','5':'836S','6':'850G','7':'12','8':'35609B','9':'8'};
+          function variants(t){var out={};[t,ocrFix(t)].forEach(function(b0){var b1=roomNorm(b0);out[b1]=1;for(var i=0;i<b1.length;i++){var alt=(LOOK[b1[i]]||'').toLowerCase();for(var j=0;j<alt.length;j++)out[b1.slice(0,i)+alt[j]+b1.slice(i+1)]=1}
+            if(/^\d{1,3}[a-z]?$/.test(b1))for(var q=0;q<=b1.length;q++)out[b1.slice(0,q)+'1'+b1.slice(q)]=1});return Object.keys(out)}
           function nbDist(k,ph){var m=/^(\D*)(\d+)(\D*)$/.exec(k);if(!m)return 1e9;var n0=+m[2],cx=(ph.b.x0+ph.b.x1)/2,cy=(ph.b.y0+ph.b.y1)/2,ds=[];
             Object.keys(hits).forEach(function(h2){var q=/^(\D*)(\d+)(\D*)$/.exec(h2);if(!q||q[1]!==m[1]||h2===k)return;var dn=Math.abs(+q[2]-n0);if(dn===0||dn>3)return;var bb=hits[h2].b;ds.push(Math.hypot((bb.x0+bb.x1)/2-cx,(bb.y0+bb.y1)/2-cy))});
             if(!ds.length)return 1e9;ds.sort(function(p,q){return p-q});return ds.length>1?(ds[0]+ds[1])/2:ds[0]}
+          var cp=[];cLabels.forEach(function(L){var bx=(L.b.x0+L.b.x1)/2,by=(L.b.y0+L.b.y1)/2;blobs.forEach(function(bl,bi){var d=Math.hypot(Math.max(bl.x0-bx,0,bx-bl.x1),Math.max(bl.y0-by,0,by-bl.y1));if(d>md*0.25)return;cp.push({id:L.id,bi:bi,d:d/(1+Math.sqrt(bl.n)/(md*0.01))})})});
+          cp.sort(function(p,q){return p.d-q.d});var usedB={};cp.forEach(function(c){if(cpos[c.id]||usedB[c.bi])return;usedB[c.bi]=1;cpos[c.id]={x:blobs[c.bi].cx,y:blobs[c.bi].cy}});
+          Object.keys(pageHits).forEach(function(k){if(!hits[k])hits[k]=mk(pageHits[k])});
           var pairs=[];unsure.forEach(function(ph){if(!/\d/.test(ph.t))return;var ks=[];if(ph.clash)ks.push(ph.clash);variants(ph.clash||ph.t).forEach(function(k){if(keys[k]&&!hits[k]&&ks.indexOf(k)<0)ks.push(k)});
-            ks.forEach(function(k){var d=nbDist(k,ph),exact=ph.clash===k;if(d<md*(exact?0.3:0.12))pairs.push({ph:ph,k:k,d:d,guess:!exact})})});
+            ks.forEach(function(k){var d=nbDist(k,ph),exact=ph.clash===k;if(d<md*(exact?0.3:0.15))pairs.push({ph:ph,k:k,d:d,guess:!exact})})});
           pairs.sort(function(p,q){return p.d-q.d});var usedCi={};
           pairs.forEach(function(pr){if(hits[pr.k]||usedCi[pr.ph.ci])return;usedCi[pr.ph.ci]=1;hits[pr.k]=mk({k:pr.k,b:pr.ph.b,px:pr.ph.px,t:pr.ph.t},pr.guess)});
           // the whole-page pass only fills gaps
