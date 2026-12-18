@@ -368,7 +368,7 @@ table.rpt .n{text-align:right;font-family:var(--mono)}table.rpt tr.tot td{font-w
 .pzdrop.isnew i{background-image:repeating-linear-gradient(45deg,rgba(255,255,255,.75) 0 2px,transparent 2px 5px)!important}.pzdrop .nrtag{color:var(--accent);font-size:10px;letter-spacing:.06em}
 .pzdrop .nred{margin-left:4px;padding:0 6px;min-height:0;line-height:18px}
 .nrsw{display:inline-block;width:12px;height:12px;border-radius:2px;vertical-align:-2px;border:1px dashed #fff;background:#3b82f6 repeating-linear-gradient(45deg,rgba(255,255,255,.75) 0 2px,transparent 2px 5px)}
-.fplines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;border-radius:6px}
+.fplines{position:absolute;inset:0;width:100%;height:100%;pointer-events:auto;border-radius:6px}
 .pin span{display:inline-flex;align-items:center;gap:4px}.pin .pdot{display:inline-block;width:11px;height:11px;border-radius:50%;border:1.5px solid #fff;flex:none}
 .pin.dim,.cpin.dim{opacity:.25}.pin.sel span,.cpin.sel span{outline:2px solid #fff;outline-offset:1px}
 .cpin{position:absolute;transform:translate(-50%,-50%);cursor:grab;touch-action:none;z-index:2}
@@ -422,6 +422,10 @@ table.rpt .n{text-align:right;font-family:var(--mono)}table.rpt tr.tot td{font-w
 }
 .pdfctl>.row:last-child{position:sticky;bottom:-20px;background:var(--panel);padding:10px 0 12px;margin-bottom:-12px;z-index:2}
 @media (max-width:700px){.ovl{padding:10px}.ovl>.dlg{padding:16px}.pdfprev{max-height:40vh}}
+.fplines.hov #fpLinesG{opacity:0}.fplines.hov #fpHov line{stroke-opacity:1}
+.fplines *{pointer-events:none}.fplines .rshape{pointer-events:visiblePainted}.fpcanvas.drawing .fplines .rshape,.fpcanvas.hedit .fplines .rshape,.fpcanvas.placing .fplines .rshape{pointer-events:none}
+.fpcanvas.hovr .pin:not(.hovme){opacity:.45}.fpcanvas.hovr .fplines .rshape:not(.hovme){fill-opacity:.1;stroke-opacity:.3}.fpcanvas.hovr .cpin:not(.hovme){opacity:.45}
+.fplines .rshape.hovme{fill-opacity:.5;stroke-width:2.5px}
 </style></head><body>
 <div id="shell">
 <aside id="side" aria-label="Sites, closets and racks"></aside>
@@ -479,7 +483,7 @@ function kindRow(k){for(var i=0;i<DEVICE_KINDS.length;i++)if(DEVICE_KINDS[i][0]=
 function kindOpts(){return DEVICE_KINDS.map(function(k){return [k[0],k[1]]})}
 function portsTxt(d){return (d.portCount?d.portCount+(d.kind==='pdu'||d.kind==='ups'?' outlets':sfpMain(d)?' SFP+ ports':' ports'):(d.kind==='pdu'||d.kind==='ups'?'no outlets':'no ports'))+(d.sfp?' + '+d.sfp+' SFP+':'')}
 function deviceColor(d){return d.color||DEV_FALLBACK[d.kind]||'#2563eb'}
-var APP_VERSION='4.11.0'; // bump on every revision; the delivered file is named closet-mapper-v<version>.html
+var APP_VERSION='4.11.1'; // bump on every revision; the delivered file is named closet-mapper-v<version>.html
 
 var Q='"'; // double-quote char used when building the cable rows on the Labels tab
 function siteFold(){var c={};(S.sites||[]).forEach(function(st,i){if(i>0)c[st.id]=true});return c}
@@ -4448,12 +4452,12 @@ function hallRoute(G,D,s,t){var best=Infinity,via=-1;if(s.e===t.e){best=Math.hyp
   t.e.forEach(function(k){var d=D.dist[k]+Math.hypot(G.nodes[k].x-t.x,G.nodes[k].y-t.y);if(d<best){best=d;via=k}});
   if(best===Infinity)return null;var pts=[[t.x,t.y]];for(var k=via;k>=0;k=D.prev[k])pts.push([G.nodes[k].x,G.nodes[k].y]);pts.push([s.x,s.y]);return pts.reverse()}
 // the closet→room lines as SVG. Shared stretches are drawn once per closet (thicker = more ports), side by side when closets share a hallway
-function fpLinesSvg(fp,gk,cpos,col,order,focus,iw,ih,k){var ex=fp.pins.map(function(p){return [p.x*iw,p.y*ih]}).concat(Object.keys(cpos).map(function(id){return [cpos[id].x*iw,cpos[id].y*ih]})),
+function fpLinesSvg(fp,gk,cpos,col,order,focus,iw,ih,k,only){var ex=fp.pins.map(function(p){return [p.x*iw,p.y*ih]}).concat(Object.keys(cpos).map(function(id){return [cpos[id].x*iw,cpos[id].y*ih]})),
   G=(fp.halls||[]).length?hallGraph(fp,iw,ih,ex):null;if(G&&!G.edges.length)G=null;
   var agg={},dash='',lost=0,Dc={};
   function add(a,b,cid,n){if(Math.hypot(b[0]-a[0],b[1]-a[1])<0.5)return;var ka=Math.round(a[0])+','+Math.round(a[1]),kb=Math.round(b[0])+','+Math.round(b[1]);
     if(kb<ka){var t=a;a=b;b=t;var tk=ka;ka=kb;kb=tk}var s=agg[ka+'|'+kb]||(agg[ka+'|'+kb]={a:a,b:b,by:{}});s.by[cid]=(s.by[cid]||0)+n}
-  fp.pins.forEach(function(p){var g=gk[p.key];if(!g)return;var R=[p.x*iw,p.y*ih];servedBy(g).forEach(function(sv){var c=cpos[sv.id];if(!c)return;var C=[c.x*iw,c.y*ih],pts=null;
+  fp.pins.forEach(function(p){var g=gk[p.key];if(!g||(only&&p.key!==only))return;var R=[p.x*iw,p.y*ih];servedBy(g).forEach(function(sv){var c=cpos[sv.id];if(!c)return;var C=[c.x*iw,c.y*ih],pts=null;
     if(G){var d=Dc[sv.id]||(Dc[sv.id]={s:hallSnap(G,C[0],C[1])});if(!d.D)d.D=hallFrom(G,d.s);var mid=hallRoute(G,d.D,d.s,hallSnap(G,R[0],R[1]));
       if(mid)pts=[C].concat(mid,[R]);else{lost++;dash+='<line x1="'+C[0]+'" y1="'+C[1]+'" x2="'+R[0]+'" y2="'+R[1]+'" stroke="'+col[sv.id]+'" stroke-width="2" stroke-dasharray="6 5" stroke-opacity="'+(focus&&focus!==sv.id?0.08:0.8)+'" vector-effect="non-scaling-stroke"><title>'+esc(closetName(byId(S.locations,sv.id))+' → '+g.room+': no hallway joins these two')+'</title></line>'}}
     else pts=[C,R];
@@ -4510,10 +4514,10 @@ function renderFloor(){var m=el('main');if(!Array.isArray(S.floorplans))S.floorp
     '<svg class="fplines" id="fpSvg" viewBox="0 0 '+iw+' '+ih+'" preserveAspectRatio="none">'+
       (function(){if(!fp.shapes||ui.fpShapes===false)return '';var defs='',body='';fp.pins.forEach(function(p,pi){var sh=fp.shapes[p.key],g=gk[p.key];if(!sh||!g||(shp&&shp.key===p.key))return;var sv=servedBy(g),fill='#9ca3af',dim=focus&&!sv.some(function(x){return x.id===focus});
         if(sv.length===1)fill=col[sv[0].id]||fill;else if(sv.length>1){var sw=iw*0.006;defs+='<pattern id="fpst'+pi+'" patternUnits="userSpaceOnUse" width="'+(sw*sv.length)+'" height="'+(sw*sv.length)+'" patternTransform="rotate(45)">'+sv.map(function(x,j){return '<rect x="'+(j*sw)+'" width="'+sw+'" height="'+(sw*sv.length)+'" fill="'+(col[x.id]||'#9ca3af')+'"/>'}).join('')+'</pattern>';fill='url(#fpst'+pi+')'}
-        body+='<polygon class="rshape'+(dim?' dim':'')+'" points="'+sh.map(function(q){return (q[0]*iw).toFixed(1)+','+(q[1]*ih).toFixed(1)}).join(' ')+'" fill="'+fill+'" stroke="'+(sv.length===1?fill:'#cbd5e1')+'"><title>'+esc(g.room)+'</title></polygon>'});
+        body+='<polygon class="rshape'+(dim?' dim':'')+'" data-room="'+esc(p.key)+'" points="'+sh.map(function(q){return (q[0]*iw).toFixed(1)+','+(q[1]*ih).toFixed(1)}).join(' ')+'" fill="'+fill+'" stroke="'+(sv.length===1?fill:'#cbd5e1')+'"><title>'+esc(g.room)+'</title></polygon>'});
         return (defs?'<defs>'+defs+'</defs>':'')+body})()+
       (showLines||drawing||hedit?fp.halls.map(function(hl,i){return '<polyline class="hall" data-hall="'+i+'" points="'+hl.pts.map(function(o){return o.x*iw+','+o.y*ih}).join(' ')+'"/>'}).join(''):'')+
-      '<g id="fpLinesG"></g>'+(drawing?'<polyline id="fpCur" class="hcur" points=""/><path id="fpPrev" class="hprev" d=""/>':'')+
+      '<g id="fpLinesG"></g><g id="fpHov"></g>'+(drawing?'<polyline id="fpCur" class="hcur" points=""/><path id="fpPrev" class="hprev" d=""/>':'')+
       (shp?'<polygon id="fpShp" class="sedit" points="'+shp.pts.map(function(o){return o.x*iw+','+o.y*ih}).join(' ')+'"/>'+(shp.mode==='draw'?'<path id="fpPrev" class="hprev" d=""/>':''):'')+'</svg>'+
     (shp&&shp.mode==='edit'?shp.pts.map(function(o,i){var q=shp.pts[(i+1)%shp.pts.length];return '<div class="sv" data-sv="'+i+'" style="left:'+(o.x*100)+'%;top:'+(o.y*100)+'%" title="Drag to move this corner. Right-click to remove it."></div><div class="svm" data-svm="'+i+'" style="left:'+((o.x+q.x)*50)+'%;top:'+((o.y+q.y)*50)+'%" title="Click to add a corner here"></div>'}).join(''):'')+
     (hedit?fp.halls.map(function(hl,i){return hl.pts.map(function(o,j){return '<div class="hv" data-h="'+i+'" data-i="'+j+'" style="left:'+(o.x*100)+'%;top:'+(o.y*100)+'%" title="Drag to move this corner. Right-click to remove it."></div>'}).join('')}).join(''):'')+
@@ -4585,6 +4589,15 @@ function renderFloor(){var m=el('main');if(!Array.isArray(S.floorplans))S.floorp
   V.onpointermove=function(ev){if(!pan)return;var dx=ev.clientX-pan.x,dy=ev.clientY-pan.y;if(!pan.moved&&Math.abs(dx)+Math.abs(dy)>5){pan.moved=true;V.classList.add('panning')}
     if(pan.moved){V.scrollLeft=pan.l-dx;V.scrollTop=pan.t-dy}};
   V.onpointerup=V.onpointerleave=function(){if(pan&&pan.moved)V._panned=true;pan=null;V.classList.remove('panning')};
+  var hovK=null,svgEl=el('fpSvg'),showHov=function(k){if(k===hovK)return;hovK=k;if(!k||ui.fpDraw||ui.fpShape||ui.fpHallEdit){svgEl.classList.remove('hov');el('fpHov').innerHTML='';C.classList.remove('hovr');m.querySelectorAll('.hovme').forEach(function(x){x.classList.remove('hovme')});return}
+      el('fpHov').innerHTML=fpLinesSvg(fp,gk,cpos,col,order,null,iw,ih,kpx(),k).svg;svgEl.classList.add('hov');C.classList.add('hovr');
+      m.querySelectorAll('.hovme').forEach(function(x){x.classList.remove('hovme')});m.querySelectorAll('.pin[data-pin="'+k.replace(/"/g,'\\"')+'"],.rshape[data-room="'+k.replace(/"/g,'\\"')+'"]').forEach(function(x){x.classList.add('hovme')});
+      var sv=gk[k]?servedBy(gk[k]).map(function(x){return x.id}):[];m.querySelectorAll('.cpin').forEach(function(x){x.classList.toggle('hovme',sv.indexOf(x.getAttribute('data-cpin'))>=0)})};
+  m.querySelectorAll('.pin').forEach(function(pe){pe.addEventListener('mouseenter',function(){showHov(pe.getAttribute('data-pin'))});pe.addEventListener('mouseleave',function(){showHov(ui.fpSel||null)})});
+  m.querySelectorAll('.rshape').forEach(function(pe){pe.addEventListener('mouseenter',function(){showHov(pe.getAttribute('data-room'))});pe.addEventListener('mouseleave',function(){showHov(ui.fpSel||null)})});
+  m.querySelectorAll('.fprow[data-room]').forEach(function(rw){rw.addEventListener('mouseenter',function(){showHov(rw.getAttribute('data-room'))});rw.addEventListener('mouseleave',function(){showHov(ui.fpSel||null)})});
+  // a room whose card is open keeps its lines showing (on a phone that is how you see them)
+  if(ui.fpSel&&gk[ui.fpSel])showHov(ui.fpSel);
   var LS=drawL();if(LS){
     if(LS.lost)el('fpLost').innerHTML='<span style="color:var(--warn,#f59e0b)">'+LS.lost+' line'+(LS.lost===1?'':'s')+' dashed — no hallway joins that room to its closet.</span>'}
   m.querySelectorAll('[data-sdraw]').forEach(function(b){b.onclick=function(e){e.stopPropagation();var k=b.getAttribute('data-sdraw'),g=gk[k];shapeStart(fp,k,g?g.room:k,fp.shapes&&fp.shapes[k]?'edit':'draw')}});
